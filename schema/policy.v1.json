@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vou.dev/schema/policy.v1.json",
+  "title": "vou Policy v1",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "inputs", "outputs", "flow", "on_unresolved", "rounding"],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": { "const": "vou/v1" },
+    "kind": { "const": "Policy" },
+    "metadata": {
+      "type": "object",
+      "required": ["product", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "product": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+        "version": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+        "description": { "type": "string" }
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": { "$ref": "#/$defs/input" }
+    },
+    "vars": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": { "$ref": "#/$defs/var" }
+    },
+    "outputs": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": { "$ref": "#/$defs/output" }
+    },
+    "flow": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/node" }
+    },
+    "on_unresolved": { "enum": ["default", "error"] },
+    "rounding": { "$ref": "#/$defs/rounding" }
+  },
+  "$defs": {
+    "rounding": { "enum": ["half_up", "half_even", "down"] },
+    "scalar": { "type": ["string", "number", "boolean"] },
+    "type": { "enum": ["bool", "int", "decimal", "string", "enum"] },
+    "target": { "type": "string", "pattern": "^(input|var|output)\\.[A-Za-z_][A-Za-z0-9_]*$" },
+    "assignments": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^(input|var|output)\\.[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": { "$ref": "#/$defs/scalar" }
+    },
+    "input": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "$ref": "#/$defs/type" },
+        "description": { "type": "string" },
+        "values": { "type": "array", "items": { "type": "string" } },
+        "required": { "type": "boolean" },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "default": { "$ref": "#/$defs/scalar" }
+      }
+    },
+    "var": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "$ref": "#/$defs/type" },
+        "description": { "type": "string" },
+        "values": { "type": "array", "items": { "type": "string" } },
+        "default": { "$ref": "#/$defs/scalar" }
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "$ref": "#/$defs/type" },
+        "description": { "type": "string" },
+        "values": { "type": "array", "items": { "type": "string" } },
+        "default": { "$ref": "#/$defs/scalar" },
+        "scale": { "type": "integer", "minimum": 0, "maximum": 34 },
+        "rounding": { "$ref": "#/$defs/rounding" }
+      }
+    },
+    "node": {
+      "type": "object",
+      "required": ["id", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$" },
+        "description": { "type": "string" },
+        "type": { "enum": ["rule", "decision_table", "expression"] },
+        "when": { "type": ["string", "boolean"] },
+        "then": { "$ref": "#/$defs/assignments" },
+        "else": { "$ref": "#/$defs/assignments" },
+        "hit_policy": { "enum": ["first", "unique"] },
+        "inputs": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "outputs": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/target" } },
+        "rules": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "array", "items": { "$ref": "#/$defs/scalar" } }
+        },
+        "set": { "$ref": "#/$defs/assignments" }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["type"], "properties": { "type": { "const": "rule" } } },
+          "then": {
+            "required": ["when", "then"],
+            "properties": { "hit_policy": false, "inputs": false, "outputs": false, "rules": false, "set": false }
+          }
+        },
+        {
+          "if": { "required": ["type"], "properties": { "type": { "const": "decision_table" } } },
+          "then": {
+            "required": ["hit_policy", "inputs", "outputs", "rules"],
+            "properties": { "when": false, "then": false, "else": false, "set": false }
+          }
+        },
+        {
+          "if": { "required": ["type"], "properties": { "type": { "const": "expression" } } },
+          "then": {
+            "required": ["set"],
+            "properties": { "when": false, "then": false, "else": false, "hit_policy": false, "inputs": false, "outputs": false, "rules": false }
+          }
+        }
+      ]
+    }
+  }
+}

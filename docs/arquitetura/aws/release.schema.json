@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vou.interno/schema/release.v1.json",
+  "title": "vou release manifest",
+  "description": "Gravado por último em releases/<product>/<version>/release.json. É o único objeto que dispara o workflow vou-release.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "product",
+    "version",
+    "policy_file",
+    "tests_file",
+    "policy_sha256",
+    "tests_sha256",
+    "git_commit",
+    "git_ref",
+    "pr_url",
+    "author",
+    "published_at",
+    "publisher_run_url"
+  ],
+  "properties": {
+    "schema_version": { "const": "1" },
+    "product": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Igual a metadata.product da política e ao diretório products/<product>/ no repositório."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9A-Za-z][0-9A-Za-z.\\-]{0,63}$",
+      "description": "Igual a metadata.version. Imutável: uma vez registrada, não pode ter outro conteúdo."
+    },
+    "policy_file": {
+      "type": "string",
+      "pattern": "^policy\\.(yaml|yml|json)$",
+      "description": "Nome do arquivo da política no mesmo prefixo."
+    },
+    "tests_file": {
+      "type": "string",
+      "pattern": "^policy\\.tests\\.(yaml|yml|json)$",
+      "description": "Nome do arquivo de testes no mesmo prefixo."
+    },
+    "policy_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "tests_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "git_commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "git_ref": { "type": "string", "description": "Ex.: refs/heads/main" },
+    "pr_url": { "type": "string", "format": "uri" },
+    "author": { "type": "string", "description": "Login GitHub de quem fez o merge do PR." },
+    "approvers": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Logins que aprovaram o PR (opcional)."
+    },
+    "published_at": { "type": "string", "format": "date-time" },
+    "publisher_run_url": { "type": "string", "format": "uri", "description": "URL da execução do GitHub Actions que publicou." },
+    "vou_cli_version": { "type": "string", "description": "Versão da CLI vou usada no check do PR (opcional, informativo)." }
+  }
+}

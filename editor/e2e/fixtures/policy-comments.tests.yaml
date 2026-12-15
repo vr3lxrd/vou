@@ -1,0 +1,8 @@
+policy: {product: demo, version: "1"}
+cases:
+  - name: prime no app
+    input: {score: 0.9, pa: 1000, canal: app}
+    expect: {output: {taxa: 0.09}}
+  - name: padrão
+    input: {score: 0.5, pa: 1000, canal: loja}
+    expect: {output: {taxa: 0.18}}

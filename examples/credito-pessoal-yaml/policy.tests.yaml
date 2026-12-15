@@ -1,0 +1,33 @@
+policy:
+  product: credito-pessoal
+  version: "2026.10.1"
+cases:
+  - name: prime no app
+    input: {score: 0.9, pa: 10000, canal: app, valor: 1000}
+    expect:
+      output: {taxa: 0.09, iof: 3.8, aprovado: true}
+
+  - name: prime na loja
+    input: {score: 0.85, pa: 20000, canal: loja, valor: 500}
+    expect:
+      output: {taxa: 0.10, iof: 1.9, aprovado: true}
+
+  - name: standard com pa alto mantém taxa base else
+    input: {score: 0.55, pa: 20000, canal: app, valor: 1000}
+    expect:
+      output: {taxa: 0.18, aprovado: true}
+
+  - name: score baixo mas pa baixo cai no then
+    input: {score: 0.3, pa: 5000, canal: loja, valor: 100}
+    expect:
+      output: {taxa: 0.12, aprovado: false}
+
+  - name: iof truncado
+    input: {score: 0.7, pa: 20000, canal: app, valor: 999.99}
+    expect:
+      output: {iof: 3.79}
+
+  - name: taxa 0.1200 igual a 0.12
+    input: {score: 0.7, pa: 20000, canal: app, valor: 0}
+    expect:
+      output: {taxa: 0.1200}

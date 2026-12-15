@@ -1,0 +1,212 @@
+{
+  "Comment": "vou-rollback (REFERÊNCIA, não implantar). Disparado pela Lambda rollback-trigger quando CURRENT.rollback_requested muda de false para true. Reimplanta a task definition da previous_version via blue/green, sem rebuild.",
+  "StartAt": "RecordRequested",
+  "States": {
+    "RecordRequested": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-registry-event",
+        "Payload": { "type": "ROLLBACK_REQUESTED", "product.$": "$.product", "actor.$": "$.rollback_requested_by", "reason.$": "$.rollback_reason", "execution.$": "$$.Execution.Id" }
+      },
+      "ResultPath": null,
+      "Next": "PrepareRollback"
+    },
+
+    "PrepareRollback": {
+      "Comment": "Lambda: lê CURRENT e VERSION# de current/previous; confere status (ACTIVE/SUPERSEDED), lock livre e a existência da imagem no ECR; calcula a nova previous_version pelo activation_history (pulando versões ROLLED_BACK). Retorna eligible=false com reason quando não for possível.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-prepare-rollback",
+        "Payload": { "product.$": "$.product", "execution.$": "$$.Execution.Id" }
+      },
+      "ResultSelector": {
+        "eligible.$": "$.Payload.eligible",
+        "reason.$": "$.Payload.reason",
+        "current.$": "$.Payload.current_version",
+        "target.$": "$.Payload.target_version",
+        "newPrevious.$": "$.Payload.new_previous_version",
+        "taskDefinitionArn.$": "$.Payload.target_task_definition_arn",
+        "cluster.$": "$.Payload.cluster",
+        "service.$": "$.Payload.service"
+      },
+      "ResultPath": "$.rb",
+      "Next": "Eligible?"
+    },
+
+    "Eligible?": {
+      "Type": "Choice",
+      "Choices": [
+        { "Variable": "$.rb.eligible", "BooleanEquals": true, "Next": "AcquireLock" }
+      ],
+      "Default": "Reject"
+    },
+
+    "AcquireLock": {
+      "Comment": "Sem retry: se outro deploy pegou o lock entre a checagem e aqui, o rollback é rejeitado (deployment_in_progress).",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "vou-policy-registry",
+        "Key": {
+          "PK": { "S.$": "States.Format('PRODUCT#{}', $.product)" },
+          "SK": { "S": "CURRENT" }
+        },
+        "UpdateExpression": "SET lock_owner = :me, lock_expires_at = :exp",
+        "ConditionExpression": "(attribute_not_exists(lock_owner) OR lock_expires_at < :now) AND current_version = :cur",
+        "ExpressionAttributeValues": {
+          ":me": { "S.$": "$$.Execution.Id" },
+          ":exp": { "S.$": "$.lock_expires_at" },
+          ":now": { "S.$": "$$.State.EnteredTime" },
+          ":cur": { "S.$": "$.rb.current" }
+        }
+      },
+      "ResultPath": null,
+      "Catch": [
+        { "ErrorEquals": ["DynamoDB.ConditionalCheckFailedException"], "ResultPath": "$.error", "Next": "RejectInProgress" }
+      ],
+      "Next": "UpdateService"
+    },
+
+    "RejectInProgress": {
+      "Type": "Pass",
+      "Result": "deployment_in_progress",
+      "ResultPath": "$.rb.reason",
+      "Next": "Reject"
+    },
+
+    "Reject": {
+      "Comment": "Zera a flag e registra ROLLBACK_REJECTED com o motivo (no_previous, image_missing, deployment_in_progress, invalid_state).",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-registry-event",
+        "Payload": { "type": "ROLLBACK_REJECTED", "product.$": "$.product", "reason.$": "$.rb.reason", "resetFlag": true, "execution.$": "$$.Execution.Id" }
+      },
+      "ResultPath": null,
+      "Next": "NotifyRejected"
+    },
+
+    "NotifyRejected": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "<arn>:vou-release-events",
+        "Message": { "status": "ROLLBACK_REJECTED", "product.$": "$.product", "reason.$": "$.rb.reason", "execution.$": "$$.Execution.Id" }
+      },
+      "End": true
+    },
+
+    "UpdateService": {
+      "Comment": "Mesmo blue/green, hook e alarmes do deploy normal. O hook usa o arquivo de testes da versão alvo.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:ecs:updateService",
+      "Parameters": {
+        "Cluster.$": "$.rb.cluster",
+        "Service.$": "$.rb.service",
+        "TaskDefinition.$": "$.rb.taskDefinitionArn"
+      },
+      "ResultPath": null,
+      "Catch": [
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkRollbackFailed" }
+      ],
+      "Next": "WaitDeployment"
+    },
+
+    "WaitDeployment": { "Type": "Wait", "Seconds": 30, "Next": "DescribeDeployment" },
+
+    "DescribeDeployment": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-deployment-status",
+        "Payload": { "cluster.$": "$.rb.cluster", "service.$": "$.rb.service", "taskDefinitionArn.$": "$.rb.taskDefinitionArn" }
+      },
+      "ResultSelector": { "status.$": "$.Payload.status", "reason.$": "$.Payload.reason" },
+      "ResultPath": "$.deployStatus",
+      "Next": "DeploymentDone?"
+    },
+
+    "DeploymentDone?": {
+      "Type": "Choice",
+      "Choices": [
+        { "Variable": "$.deployStatus.status", "StringEquals": "SUCCESSFUL", "Next": "BuildRollbackTx" },
+        {
+          "Or": [
+            { "Variable": "$.deployStatus.status", "StringEquals": "ROLLBACK_SUCCESSFUL" },
+            { "Variable": "$.deployStatus.status", "StringEquals": "ROLLBACK_FAILED" },
+            { "Variable": "$.deployStatus.status", "StringEquals": "STOPPED" }
+          ],
+          "Next": "MarkRollbackFailed"
+        }
+      ],
+      "Default": "WaitDeployment"
+    },
+
+    "MarkRollbackFailed": {
+      "Comment": "A versão atual continua ativa (o ECS manteve o blue). Zera a flag, libera o lock e registra ROLLBACK_FAILED.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-registry-event",
+        "Payload": { "type": "ROLLBACK_FAILED", "product.$": "$.product", "detail.$": "$", "resetFlag": true, "releaseLock": true, "execution.$": "$$.Execution.Id" }
+      },
+      "ResultPath": null,
+      "Next": "NotifyFailed"
+    },
+
+    "NotifyFailed": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "<arn>:vou-release-events",
+        "Message": { "status": "ROLLBACK_FAILED", "product.$": "$.product", "execution.$": "$$.Execution.Id" }
+      },
+      "Next": "Fail"
+    },
+
+    "BuildRollbackTx": {
+      "Comment": "Monta os TransactItems de rollback (ver modelo-dados-dynamodb.md): current→ROLLED_BACK, target→ACTIVE, CURRENT{current=target, previous=newPrevious, flag=false, lock removido}, EVENT ROLLBACK_COMPLETED e EVENT DRIFT_DETECTED.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-build-rollback-tx",
+        "Payload": { "product.$": "$.product", "rb.$": "$.rb", "execution.$": "$$.Execution.Id", "now.$": "$$.State.EnteredTime" }
+      },
+      "ResultSelector": { "TransactItems.$": "$.Payload.TransactItems" },
+      "ResultPath": "$.tx",
+      "Next": "CommitRollback"
+    },
+
+    "CommitRollback": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:dynamodb:transactWriteItems",
+      "Parameters": { "TransactItems.$": "$.tx.TransactItems" },
+      "ResultPath": null,
+      "Retry": [
+        { "ErrorEquals": ["DynamoDB.TransactionConflictException"], "IntervalSeconds": 2, "MaxAttempts": 5, "BackoffRate": 2.0 }
+      ],
+      "Next": "NotifyCompletedWithDrift"
+    },
+
+    "NotifyCompletedWithDrift": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "<arn>:vou-release-events",
+        "Message": {
+          "status": "ROLLBACK_COMPLETED",
+          "product.$": "$.product",
+          "active_version.$": "$.rb.target",
+          "rolled_back_version.$": "$.rb.current",
+          "drift": "A main do vou-policies ainda contém a versão revertida. Abrir PR de revert com versão nova (ver runbook).",
+          "execution.$": "$$.Execution.Id"
+        }
+      },
+      "End": true
+    },
+
+    "Fail": { "Type": "Fail", "Error": "VouRollbackFailed" }
+  }
+}

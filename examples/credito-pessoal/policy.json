@@ -1,0 +1,68 @@
+{
+  "apiVersion": "vou/v1",
+  "kind": "Policy",
+  "metadata": {
+    "product": "credito-pessoal",
+    "version": "2026.10.1",
+    "description": "Precificação do crédito pessoal: taxa por grade de segmento e canal, com IOF e aprovação."
+  },
+  "rounding": "half_up",
+  "on_unresolved": "default",
+  "inputs": {
+    "score": { "type": "decimal", "min": 0, "max": 1 },
+    "pa": { "type": "decimal", "min": 0, "description": "Pré-aprovado em reais" },
+    "canal": { "type": "enum", "values": ["app", "loja"] },
+    "valor": { "type": "decimal", "min": 0 }
+  },
+  "vars": {
+    "segmento": { "type": "string" }
+  },
+  "outputs": {
+    "taxa": { "type": "decimal", "scale": 4, "default": 0.18 },
+    "iof": { "type": "decimal", "scale": 2, "rounding": "down", "default": 0 },
+    "aprovado": { "type": "bool", "default": false }
+  },
+  "flow": [
+    {
+      "id": "segmento",
+      "type": "expression",
+      "set": { "var.segmento": "input.score > 0.8 ? \"prime\" : \"standard\"" }
+    },
+    {
+      "id": "taxa_base",
+      "type": "rule",
+      "when": "input.score > 0.6 || input.pa < 12000",
+      "then": { "output.taxa": 0.12 },
+      "else": { "output.taxa": 0.18 }
+    },
+    {
+      "id": "grade_taxa",
+      "type": "decision_table",
+      "hit_policy": "first",
+      "inputs": ["var.segmento", "input.canal"],
+      "outputs": ["output.taxa"],
+      "rules": [
+        ["prime", "app", 0.09],
+        ["prime", "-", 0.10],
+        ["-", "-", "output.taxa"]
+      ]
+    },
+    {
+      "id": "teto_taxa",
+      "type": "expression",
+      "set": { "output.taxa": "min(output.taxa, 0.25)" }
+    },
+    {
+      "id": "iof",
+      "type": "expression",
+      "set": { "output.iof": "input.valor * 0.0038" }
+    },
+    {
+      "id": "aprovacao",
+      "type": "rule",
+      "when": "input.score >= 0.5",
+      "then": { "output.aprovado": true },
+      "else": { "output.aprovado": false }
+    }
+  ]
+}

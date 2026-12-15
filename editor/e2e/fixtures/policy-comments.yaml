@@ -1,0 +1,33 @@
+# Política de teste com comentários
+apiVersion: vou/v1
+kind: Policy
+metadata: {product: demo, version: "1"}
+rounding: half_up
+on_unresolved: default
+# contratos de entrada
+inputs:
+  score: {type: decimal, min: 0, max: 1}
+  pa: {type: decimal, min: 0}
+  canal: {type: enum, values: [app, loja]}
+vars:
+  segmento: {type: string, default: std}
+outputs:
+  taxa: {type: decimal, scale: 4, default: 0.18}
+flow:
+  - id: segmento
+    type: rule
+    when: input.score > 0.8
+    then: {var.segmento: '"prime"'}
+  # grade de taxas
+  - id: grade
+    type: decision_table
+    hit_policy: first
+    inputs: [var.segmento, input.canal]
+    outputs: [output.taxa]
+    rules:
+      - [prime, app, 0.09]   # melhor caso
+      - [prime, "-", 0.10]
+      - ["-", "-", 0.18]
+  - id: teto
+    type: expression
+    set: {output.taxa: "min(output.taxa, 0.25)"}

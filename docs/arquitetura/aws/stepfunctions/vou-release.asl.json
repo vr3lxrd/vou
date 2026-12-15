@@ -1,0 +1,349 @@
+{
+  "Comment": "vou-release (REFERÊNCIA, não implantar). Processa um release.json: valida, registra, trava o produto, compila, faz o deploy blue/green e promove. Placeholders em <...>.",
+  "StartAt": "ValidateRelease",
+  "States": {
+    "ValidateRelease": {
+      "Comment": "Lambda: lê o release.json pelo versionId, valida contra release.schema.json, recalcula o sha256 de policy e tests e fixa os versionIds atuais. Lança InvalidRelease em caso de divergência.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-validate-release",
+        "Payload": {
+          "bucket.$": "$.detail.bucket.name",
+          "key.$": "$.detail.object.key",
+          "versionId.$": "$.detail.object.version-id"
+        }
+      },
+      "ResultSelector": { "release.$": "$.Payload" },
+      "ResultPath": "$.ctx",
+      "Catch": [
+        { "ErrorEquals": ["InvalidRelease"], "ResultPath": "$.error", "Next": "RecordInvalidRelease" }
+      ],
+      "Next": "RegisterVersion"
+    },
+
+    "RecordInvalidRelease": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-registry-event",
+        "Payload": { "type": "INVALID_RELEASE", "error.$": "$.error", "source.$": "$.detail", "execution.$": "$$.Execution.Id" }
+      },
+      "ResultPath": null,
+      "Next": "NotifyFailure"
+    },
+
+    "RegisterVersion": {
+      "Comment": "Cria VERSION# em RECEIVED. Se já existir, decide entre conflito, duplicado ou reexecução.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:putItem",
+      "Parameters": {
+        "TableName": "vou-policy-registry",
+        "Item": {
+          "PK": { "S.$": "States.Format('PRODUCT#{}', $.ctx.release.product)" },
+          "SK": { "S.$": "States.Format('VERSION#{}', $.ctx.release.version)" },
+          "status": { "S": "RECEIVED" },
+          "policy_sha256": { "S.$": "$.ctx.release.policy_sha256" },
+          "tests_sha256": { "S.$": "$.ctx.release.tests_sha256" },
+          "s3_policy_key": { "S.$": "$.ctx.release.s3_policy_key" },
+          "s3_policy_version_id": { "S.$": "$.ctx.release.s3_policy_version_id" },
+          "s3_tests_key": { "S.$": "$.ctx.release.s3_tests_key" },
+          "s3_tests_version_id": { "S.$": "$.ctx.release.s3_tests_version_id" },
+          "git_commit": { "S.$": "$.ctx.release.git_commit" },
+          "pr_url": { "S.$": "$.ctx.release.pr_url" },
+          "author": { "S.$": "$.ctx.release.author" },
+          "execution_arn": { "S.$": "$$.Execution.Id" },
+          "received_at": { "S.$": "$$.State.EnteredTime" }
+        },
+        "ConditionExpression": "attribute_not_exists(SK)"
+      },
+      "ResultPath": null,
+      "Catch": [
+        { "ErrorEquals": ["DynamoDB.ConditionalCheckFailedException"], "ResultPath": null, "Next": "GetExistingVersion" }
+      ],
+      "Next": "AcquireLock"
+    },
+
+    "GetExistingVersion": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:getItem",
+      "Parameters": {
+        "TableName": "vou-policy-registry",
+        "Key": {
+          "PK": { "S.$": "States.Format('PRODUCT#{}', $.ctx.release.product)" },
+          "SK": { "S.$": "States.Format('VERSION#{}', $.ctx.release.version)" }
+        }
+      },
+      "ResultSelector": { "status.$": "$.Item.status.S", "policy_sha256.$": "$.Item.policy_sha256.S" },
+      "ResultPath": "$.existing",
+      "Next": "ClassifyExisting"
+    },
+
+    "ClassifyExisting": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Not": { "Variable": "$.existing.policy_sha256", "StringEqualsPath": "$.ctx.release.policy_sha256" },
+          "Next": "RecordVersionConflict"
+        },
+        {
+          "Or": [
+            { "Variable": "$.existing.status", "StringEquals": "BUILD_FAILED" },
+            { "Variable": "$.existing.status", "StringEquals": "DEPLOY_FAILED" },
+            { "Variable": "$.existing.status", "StringEquals": "RECEIVED" }
+          ],
+          "Next": "AcquireLock"
+        }
+      ],
+      "Default": "AlreadyProcessed"
+    },
+
+    "AlreadyProcessed": {
+      "Comment": "Evento duplicado ou versão já ativa/em processamento: sem efeito.",
+      "Type": "Succeed"
+    },
+
+    "RecordVersionConflict": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-registry-event",
+        "Payload": { "type": "VERSION_CONFLICT", "release.$": "$.ctx.release", "existing.$": "$.existing", "execution.$": "$$.Execution.Id" }
+      },
+      "ResultPath": null,
+      "Next": "NotifyFailure"
+    },
+
+    "AcquireLock": {
+      "Comment": "Lock por produto no item CURRENT, com expiração de 45 min. Retry de 30s por até 30 min (60 tentativas). lock_expires_at é calculado pela Lambda de validação (now+45m) e reaproveitado aqui.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "vou-policy-registry",
+        "Key": {
+          "PK": { "S.$": "States.Format('PRODUCT#{}', $.ctx.release.product)" },
+          "SK": { "S": "CURRENT" }
+        },
+        "UpdateExpression": "SET lock_owner = :me, lock_expires_at = :exp, rollback_requested = if_not_exists(rollback_requested, :false)",
+        "ConditionExpression": "attribute_not_exists(lock_owner) OR lock_expires_at < :now",
+        "ExpressionAttributeValues": {
+          ":me": { "S.$": "$$.Execution.Id" },
+          ":exp": { "S.$": "$.ctx.release.lock_expires_at" },
+          ":now": { "S.$": "$$.State.EnteredTime" },
+          ":false": { "BOOL": false }
+        }
+      },
+      "ResultPath": null,
+      "Retry": [
+        { "ErrorEquals": ["DynamoDB.ConditionalCheckFailedException"], "IntervalSeconds": 30, "MaxAttempts": 60, "BackoffRate": 1.0 }
+      ],
+      "Catch": [
+        { "ErrorEquals": ["DynamoDB.ConditionalCheckFailedException"], "ResultPath": "$.error", "Next": "RecordLockTimeout" }
+      ],
+      "Next": "MarkBuilding"
+    },
+
+    "RecordLockTimeout": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-registry-event",
+        "Payload": { "type": "LOCK_TIMEOUT", "release.$": "$.ctx.release", "execution.$": "$$.Execution.Id" }
+      },
+      "ResultPath": null,
+      "Next": "NotifyFailure"
+    },
+
+    "MarkBuilding": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-registry-transition",
+        "Payload": { "release.$": "$.ctx.release", "from": ["RECEIVED", "BUILD_FAILED", "DEPLOY_FAILED"], "to": "BUILDING", "event": "BUILD_STARTED", "execution.$": "$$.Execution.Id" }
+      },
+      "ResultPath": null,
+      "Next": "Build"
+    },
+
+    "Build": {
+      "Comment": "CodeBuild: baixa por versionId, roda vou build + vou image, faz push no ECR e grava build-result.json como artefato exportado (depende das adaptações A1, A2, A5).",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::codebuild:startBuild.sync",
+      "Parameters": {
+        "ProjectName": "vou-policy-build",
+        "EnvironmentVariablesOverride": [
+          { "Name": "VOU_PRODUCT", "Value.$": "$.ctx.release.product", "Type": "PLAINTEXT" },
+          { "Name": "VOU_VERSION", "Value.$": "$.ctx.release.version", "Type": "PLAINTEXT" },
+          { "Name": "VOU_POLICY_KEY", "Value.$": "$.ctx.release.s3_policy_key", "Type": "PLAINTEXT" },
+          { "Name": "VOU_POLICY_VERSION_ID", "Value.$": "$.ctx.release.s3_policy_version_id", "Type": "PLAINTEXT" },
+          { "Name": "VOU_TESTS_KEY", "Value.$": "$.ctx.release.s3_tests_key", "Type": "PLAINTEXT" },
+          { "Name": "VOU_TESTS_VERSION_ID", "Value.$": "$.ctx.release.s3_tests_version_id", "Type": "PLAINTEXT" }
+        ]
+      },
+      "ResultSelector": { "buildId.$": "$.Build.Id", "exportedVariables.$": "$.Build.ExportedEnvironmentVariables" },
+      "ResultPath": "$.build",
+      "Catch": [
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkBuildFailed" }
+      ],
+      "Next": "MarkBuilt"
+    },
+
+    "MarkBuildFailed": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-registry-transition",
+        "Payload": { "release.$": "$.ctx.release", "from": ["BUILDING"], "to": "BUILD_FAILED", "event": "BUILD_FAILED", "error.$": "$.error", "releaseLock": true, "execution.$": "$$.Execution.Id" }
+      },
+      "ResultPath": null,
+      "Next": "NotifyFailure"
+    },
+
+    "MarkBuilt": {
+      "Comment": "Grava image_uri, image_digest, compiler_version e tests_passed/failed a partir das variáveis exportadas pelo CodeBuild.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-registry-transition",
+        "Payload": { "release.$": "$.ctx.release", "from": ["BUILDING"], "to": "BUILT", "event": "BUILT", "build.$": "$.build", "execution.$": "$$.Execution.Id" }
+      },
+      "ResultSelector": { "image_uri.$": "$.Payload.image_uri", "image_digest.$": "$.Payload.image_digest" },
+      "ResultPath": "$.image",
+      "Next": "PrepareTaskDefinition"
+    },
+
+    "PrepareTaskDefinition": {
+      "Comment": "Lambda: lê a task definition atual do serviço vou-<product>, troca a imagem por image_uri@image_digest, registra uma nova revisão e marca a versão como DEPLOYING com task_definition_arn.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-prepare-task-definition",
+        "Payload": { "release.$": "$.ctx.release", "image.$": "$.image", "execution.$": "$$.Execution.Id" }
+      },
+      "ResultSelector": { "taskDefinitionArn.$": "$.Payload.task_definition_arn", "cluster.$": "$.Payload.cluster", "service.$": "$.Payload.service" },
+      "ResultPath": "$.deploy",
+      "Catch": [
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkDeployFailed" }
+      ],
+      "Next": "UpdateService"
+    },
+
+    "UpdateService": {
+      "Comment": "Estratégia BLUE_GREEN configurada no serviço (deploymentConfiguration.strategy, bakeTimeInMinutes, lifecycleHooks, alarms). Aqui só se troca a task definition.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:ecs:updateService",
+      "Parameters": {
+        "Cluster.$": "$.deploy.cluster",
+        "Service.$": "$.deploy.service",
+        "TaskDefinition.$": "$.deploy.taskDefinitionArn"
+      },
+      "ResultPath": null,
+      "Catch": [
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkDeployFailed" }
+      ],
+      "Next": "WaitDeployment"
+    },
+
+    "WaitDeployment": {
+      "Type": "Wait",
+      "Seconds": 30,
+      "Next": "DescribeDeployment"
+    },
+
+    "DescribeDeployment": {
+      "Comment": "Obtém o status do service deployment corrente. Validar na implementação: DescribeServices.currentServiceDeployment → DescribeServiceDeployments.status.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-deployment-status",
+        "Payload": { "cluster.$": "$.deploy.cluster", "service.$": "$.deploy.service", "taskDefinitionArn.$": "$.deploy.taskDefinitionArn" }
+      },
+      "ResultSelector": { "status.$": "$.Payload.status", "reason.$": "$.Payload.reason" },
+      "ResultPath": "$.deployStatus",
+      "Next": "DeploymentDone?"
+    },
+
+    "DeploymentDone?": {
+      "Type": "Choice",
+      "Choices": [
+        { "Variable": "$.deployStatus.status", "StringEquals": "SUCCESSFUL", "Next": "Promote" },
+        {
+          "Or": [
+            { "Variable": "$.deployStatus.status", "StringEquals": "ROLLBACK_SUCCESSFUL" },
+            { "Variable": "$.deployStatus.status", "StringEquals": "ROLLBACK_FAILED" },
+            { "Variable": "$.deployStatus.status", "StringEquals": "STOPPED" }
+          ],
+          "Next": "MarkDeployFailed"
+        }
+      ],
+      "Default": "WaitDeployment"
+    },
+
+    "MarkDeployFailed": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-registry-transition",
+        "Payload": { "release.$": "$.ctx.release", "from": ["BUILT", "DEPLOYING"], "to": "DEPLOY_FAILED", "event": "DEPLOY_FAILED", "detail.$": "$", "releaseLock": true, "execution.$": "$$.Execution.Id" }
+      },
+      "ResultPath": null,
+      "Next": "NotifyFailure"
+    },
+
+    "Promote": {
+      "Comment": "Lambda monta os TransactItems de promoção (ver modelo-dados-dynamodb.md); a transação é executada pela integração SDK.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "<arn>:vou-build-promotion",
+        "Payload": { "release.$": "$.ctx.release", "execution.$": "$$.Execution.Id", "now.$": "$$.State.EnteredTime" }
+      },
+      "ResultSelector": { "TransactItems.$": "$.Payload.TransactItems" },
+      "ResultPath": "$.tx",
+      "Next": "CommitPromotion"
+    },
+
+    "CommitPromotion": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:dynamodb:transactWriteItems",
+      "Parameters": { "TransactItems.$": "$.tx.TransactItems" },
+      "ResultPath": null,
+      "Retry": [
+        { "ErrorEquals": ["DynamoDB.TransactionConflictException"], "IntervalSeconds": 2, "MaxAttempts": 5, "BackoffRate": 2.0 }
+      ],
+      "Next": "NotifySuccess"
+    },
+
+    "NotifySuccess": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "<arn>:vou-release-events",
+        "Message": {
+          "status": "ACTIVE",
+          "product.$": "$.ctx.release.product",
+          "version.$": "$.ctx.release.version",
+          "execution.$": "$$.Execution.Id"
+        }
+      },
+      "End": true
+    },
+
+    "NotifyFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "<arn>:vou-release-events",
+        "Message": {
+          "status": "FAILED",
+          "input.$": "$$.Execution.Input",
+          "state.$": "$",
+          "execution.$": "$$.Execution.Id"
+        }
+      },
+      "Next": "Fail"
+    },
+
+    "Fail": { "Type": "Fail", "Error": "VouReleaseFailed" }
+  }
+}

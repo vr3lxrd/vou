@@ -1,0 +1,14 @@
+policy: {product: bench-pricing, version: "1"}
+cases:
+  - name: prime no app, 12 meses
+    input: {score: 0.95, prazo: 12, canal: app, valor: 1000}
+    expect:
+      output: {taxa: 0.1160, parcela: 93.00, iof: 3.80, aprovado: true}
+  - name: risk na loja, taxa limitada pelo teto
+    input: {score: 0.1, prazo: 36, canal: loja, valor: 20000}
+    expect:
+      output: {taxa: 0.25, parcela: 694.44, iof: 76.00, aprovado: false}
+  - name: prazo sem linha na grade usa a taxa padrão
+    input: {score: 0.6, prazo: 18, canal: app, valor: 900}
+    expect:
+      output: {taxa: 0.25, parcela: 62.50, iof: 3.42, aprovado: true}
