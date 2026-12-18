@@ -61,5 +61,5 @@ O vou (`vou-policy-engine-poc`) compila políticas em binários e imagens, mas h
 - **Novos sistemas:**
   - repositório GitHub `vou-policies` e GitHub Actions;
   - na AWS: S3, EventBridge, Step Functions, CodeBuild, ECR, ECS Fargate, ALB, Route 53 privado, DynamoDB (com Streams), Lambda, CloudWatch, KMS, IAM e CloudTrail.
-- **Times envolvidos:** plataforma/cloud (conta, rede, IaC), segurança (IAM, OIDC, KMS), time de políticas (fluxo de PR) e sistemas consumidores (endpoint interno por produto).
+- **Times envolvidos:** plataforma/cloud (conta, rede, IaC), segurança (IAM, OIDC, KMS), time de políticas (fluxo de PR) e sistemas consumidores (endpoint interno por produto; na POC, uma API Java no mesmo cluster ECS e na mesma VPC).
 - **Entregáveis desta change:** documento de arquitetura com diagramas, modelo de dados, sequências de deploy e rollback, ADRs e o mapa de adaptações.

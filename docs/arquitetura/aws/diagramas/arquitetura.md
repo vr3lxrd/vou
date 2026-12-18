@@ -42,7 +42,7 @@ flowchart LR
     end
   end
 
-  CONS["Sistemas consumidores<br/>(rede interna)"]
+  CONS["API Java (POC)<br/>mesmo cluster ECS / VPC"]
 
   PUB -- "1. OIDC AssumeRole<br/>PutObject releases/*" --> S3
   S3 -- "2. Object Created" --> EB
@@ -81,8 +81,9 @@ flowchart TB
     ALB["ALB interno<br/>SG: sg-vou-alb"]
     T1["tasks vou-*<br/>SG: sg-vou-task<br/>(entrada só de sg-vou-alb:8080)"]
     EP["Interface endpoints: ecr.api, ecr.dkr, logs, sts, monitoring<br/>Gateway endpoints: s3, dynamodb"]
+    CONS["API Java (POC)<br/>mesmo cluster ECS<br/>SG: sg-consumidor-java"]
   end
-  CONS["Consumidores<br/>(VPC peering / TGW / mesma VPC)"] -- "443" --> ALB
+  CONS -- "443" --> ALB
   ALB -- "8080" --> T1
   T1 --> EP
   PA --- T1

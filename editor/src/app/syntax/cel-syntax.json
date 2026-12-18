@@ -1,0 +1,965 @@
+{
+  "versao_celgo": "v0.32.0",
+  "escopo": {
+    "input.score": "decimal",
+    "input.renda": "decimal",
+    "input.idade": "int",
+    "input.canal": "enum(app|loja)",
+    "input.nome": "string",
+    "input.ativo": "bool",
+    "var.segmento": "string",
+    "output.taxa": "decimal"
+  },
+  "categorias": [
+    { "id": "literais", "titulo": "Literais" },
+    { "id": "operadores", "titulo": "Operadores" },
+    { "id": "funcoes", "titulo": "Funções" },
+    { "id": "macros", "titulo": "Macros" },
+    { "id": "decimais", "titulo": "Decimais" },
+    { "id": "tipos", "titulo": "Tipos e erros" }
+  ],
+  "celgo": {
+    "funcoes": [
+      "!_", "-_", "@in", "@not_strictly_false", "_!=_", "_%_", "_&&_", "_*_", "_+_", "_-_", "_/_",
+      "_<=_", "_<_", "_==_", "_>=_", "_>_", "_?_:_", "_[_]", "__not_strictly_false__", "_in_", "_||_",
+      "bool", "bytes", "contains", "double", "duration", "dyn", "endsWith", "getDate", "getDayOfMonth",
+      "getDayOfWeek", "getDayOfYear", "getFullYear", "getHours", "getMilliseconds", "getMinutes",
+      "getMonth", "getSeconds", "in", "int", "matches", "size", "startsWith", "string", "timestamp",
+      "type", "uint"
+    ],
+    "macros": ["all", "exists", "exists_one", "existsOne", "filter", "has", "map"],
+    "internos": {
+      "@not_strictly_false": "Função interna que o cel-go gera ao expandir macros de comprehension. Não é escrita pelo usuário.",
+      "__not_strictly_false__": "Nome antigo de @not_strictly_false, mantido pelo cel-go por compatibilidade. Não é escrito pelo usuário."
+    }
+  },
+  "entradas": [
+    {
+      "id": "lit-bool",
+      "categoria": "literais",
+      "titulo": "Booleano",
+      "sintaxe": "true | false",
+      "descricao": "Os literais booleanos true e false. Servem como condição de `when`, como valor de output bool e nos operadores lógicos.",
+      "status": "aceito",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "input.ativo == true", "esperado": "aceita" },
+        { "cel": "true && !false", "esperado": "aceita", "resultado": "true" }
+      ]
+    },
+    {
+      "id": "lit-int",
+      "categoria": "literais",
+      "titulo": "Inteiro (int)",
+      "sintaxe": "42 | -7 | 0x2A",
+      "descricao": "Inteiro com sinal, em decimal ou hexadecimal (0x). No vou, o valor é guardado como decimal exato do tipo int.",
+      "status": "aceito",
+      "observacao": "No cel-go, int é um inteiro de 64 bits com erro de overflow. No vou, int é um decimal sem casas (34 dígitos de precisão): não há overflow de 64 bits.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "input.idade >= 18", "esperado": "aceita" },
+        { "cel": "0x2A == 42", "esperado": "aceita", "resultado": "true" }
+      ]
+    },
+    {
+      "id": "lit-uint",
+      "categoria": "literais",
+      "titulo": "Inteiro sem sinal (uint)",
+      "sintaxe": "42u",
+      "descricao": "Literal inteiro sem sinal, com o sufixo u.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem o tipo uint. Escreva o número sem o sufixo u.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "42u", "esperado": "rejeita", "erro": "construção não suportada: literal uint" },
+        { "cel": "42", "esperado": "aceita" }
+      ]
+    },
+    {
+      "id": "lit-double",
+      "categoria": "literais",
+      "titulo": "Número com casas decimais (double)",
+      "sintaxe": "0.5 | 1.5e3 | 2e-2",
+      "descricao": "Número com ponto decimal ou expoente. No vou, vira um decimal exato lido a partir do texto do literal.",
+      "status": "aceito",
+      "observacao": "No cel-go, esse literal é um double IEEE-754 (binário, com erro de representação). No vou, é decimal exato: 0.1 é exatamente 0,1. Veja a seção Decimais.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "input.score > 0.6", "esperado": "aceita" },
+        { "cel": "1.5e3 == 1500", "esperado": "aceita", "resultado": "true" }
+      ]
+    },
+    {
+      "id": "lit-string",
+      "categoria": "literais",
+      "titulo": "Texto (string)",
+      "sintaxe": "\"texto\" | 'texto' | r\"bruto\" | \"\"\"várias linhas\"\"\"",
+      "descricao": "Texto entre aspas duplas ou simples. Aceita sequências de escape (\\n, \\t, \\\", \\u00e9), o prefixo r para texto bruto (sem escapes) e aspas triplas para várias linhas.",
+      "status": "aceito",
+      "observacao": "No YAML e no JSON da política, um texto solto vira expressão. Para um literal de texto, escreva as aspas dentro da expressão: '\"prime\"'.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "input.nome == \"Ana\"", "esperado": "aceita" },
+        { "cel": "var.segmento == 'prime'", "esperado": "aceita" },
+        { "cel": "\"a\\tb\" == \"a\\tb\"", "esperado": "aceita", "resultado": "true" }
+      ]
+    },
+    {
+      "id": "lit-bytes",
+      "categoria": "literais",
+      "titulo": "Bytes",
+      "sintaxe": "b\"abc\"",
+      "descricao": "Sequência de bytes, com o prefixo b.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem o tipo bytes.",
+      "cobre": [],
+      "exemplos": [{ "cel": "b\"abc\"", "esperado": "rejeita", "erro": "construção não suportada: literal bytes" }]
+    },
+    {
+      "id": "lit-null",
+      "categoria": "literais",
+      "titulo": "Nulo (null)",
+      "sintaxe": "null",
+      "descricao": "O valor nulo do CEL.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem null. Um input opcional ausente recebe o default declarado no contrato, e um output não atribuído recebe o seu default (on_unresolved: default).",
+      "cobre": [],
+      "exemplos": [{ "cel": "input.nome == null", "esperado": "rejeita", "erro": "construção não suportada" }]
+    },
+    {
+      "id": "lit-lista",
+      "categoria": "literais",
+      "titulo": "Lista",
+      "sintaxe": "[a, b, c]",
+      "descricao": "Lista literal de valores.",
+      "status": "rejeitado",
+      "observacao": "No vou, uma lista literal só é aceita à direita de `in`, e só com literais.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "[1, 2, 3]", "esperado": "rejeita", "erro": "construção não suportada: lista fora de `in`" },
+        { "cel": "input.idade in [18, 21]", "esperado": "aceita" }
+      ]
+    },
+    {
+      "id": "lit-mapa",
+      "categoria": "literais",
+      "titulo": "Mapa e mensagem",
+      "sintaxe": "{\"chave\": valor} | Tipo{campo: valor}",
+      "descricao": "Mapa literal ou criação de mensagem (struct).",
+      "status": "rejeitado",
+      "observacao": "O vou não tem mapas nem mensagens. Para uma tabela de valores, use um nó decision_table.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "{\"a\": 1}", "esperado": "rejeita", "erro": "construção não suportada: mapa/struct literal" },
+        { "cel": "Taxa{valor: 1}", "esperado": "rejeita", "erro": "construção não suportada: mapa/struct literal" }
+      ]
+    },
+    {
+      "id": "op-soma",
+      "categoria": "operadores",
+      "titulo": "Soma (+)",
+      "sintaxe": "a + b",
+      "descricao": "Soma de dois números. int + int dá int; qualquer outra combinação numérica dá decimal.",
+      "status": "aceito",
+      "observacao": "No cel-go, + também concatena textos e listas e exige os dois lados do mesmo tipo (1 + 0.5 é erro). No vou, + é só numérico e mistura int com decimal.",
+      "cobre": ["_+_"],
+      "exemplos": [
+        { "cel": "input.renda + 100", "esperado": "aceita" },
+        { "cel": "1 + 0.5", "esperado": "aceita", "resultado": "1.5" },
+        { "cel": "input.nome + \"!\"", "esperado": "rejeita", "erro": "operação + entre tipos incompatíveis" }
+      ]
+    },
+    {
+      "id": "op-subtracao",
+      "categoria": "operadores",
+      "titulo": "Subtração (-)",
+      "sintaxe": "a - b",
+      "descricao": "Subtração de dois números, com as mesmas regras de tipo da soma.",
+      "status": "aceito",
+      "cobre": ["_-_"],
+      "exemplos": [
+        { "cel": "input.renda - 1000", "esperado": "aceita" },
+        { "cel": "0.3 - 0.1", "esperado": "aceita", "resultado": "0.2" }
+      ]
+    },
+    {
+      "id": "op-multiplicacao",
+      "categoria": "operadores",
+      "titulo": "Multiplicação (*)",
+      "sintaxe": "a * b",
+      "descricao": "Multiplicação de dois números, com as mesmas regras de tipo da soma. O resultado mantém a precisão total (sem arredondar).",
+      "status": "aceito",
+      "cobre": ["_*_"],
+      "exemplos": [
+        { "cel": "input.renda * 0.3", "esperado": "aceita" },
+        { "cel": "1.1 * 1.1", "esperado": "aceita", "resultado": "1.21" }
+      ]
+    },
+    {
+      "id": "op-divisao",
+      "categoria": "operadores",
+      "titulo": "Divisão (/)",
+      "sintaxe": "a / b",
+      "descricao": "Divisão de dois números. No vou, o resultado é sempre decimal, mesmo entre dois int. Divisões inexatas são arredondadas em 34 dígitos com o modo da política. Divisão por zero é evaluation_error.",
+      "status": "aceito",
+      "observacao": "No cel-go, a / b entre dois int é divisão inteira (7 / 2 dá 3). No vou, 7 / 2 dá 3.5 (decimal). Para truncar, use round(x, 0, \"down\").",
+      "cobre": ["_/_"],
+      "exemplos": [
+        { "cel": "7 / 2", "esperado": "aceita", "resultado": "3.5" },
+        { "cel": "input.renda / 12", "esperado": "aceita" },
+        { "cel": "round(7 / 2, 0, \"down\")", "esperado": "aceita", "resultado": "3" }
+      ]
+    },
+    {
+      "id": "op-modulo",
+      "categoria": "operadores",
+      "titulo": "Módulo (%)",
+      "sintaxe": "a % b",
+      "descricao": "Resto da divisão inteira.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem módulo em expressões. Para faixas de valores, use intervalos numa decision_table.",
+      "cobre": ["_%_"],
+      "exemplos": [{ "cel": "input.idade % 2", "esperado": "rejeita", "erro": "construção não suportada: operador %" }]
+    },
+    {
+      "id": "op-negacao-numerica",
+      "categoria": "operadores",
+      "titulo": "Negação numérica (-x)",
+      "sintaxe": "-x",
+      "descricao": "Inverte o sinal de um número.",
+      "status": "aceito",
+      "cobre": ["-_"],
+      "exemplos": [
+        { "cel": "-input.score + 1", "esperado": "aceita" },
+        { "cel": "-input.nome", "esperado": "rejeita", "erro": "operador - exige número" }
+      ]
+    },
+    {
+      "id": "op-relacionais",
+      "categoria": "operadores",
+      "titulo": "Relacionais (<, <=, >, >=)",
+      "sintaxe": "a < b | a <= b | a > b | a >= b",
+      "descricao": "Comparação de ordem entre dois números (int e decimal se misturam). O resultado é bool.",
+      "status": "aceito",
+      "observacao": "No cel-go, também comparam textos, bytes, timestamps e durações. No vou, só números.",
+      "cobre": ["_<_", "_<=_", "_>_", "_>=_"],
+      "exemplos": [
+        { "cel": "input.score >= 0.6", "esperado": "aceita" },
+        { "cel": "2 > 1.5", "esperado": "aceita", "resultado": "true" },
+        { "cel": "input.nome < \"m\"", "esperado": "rejeita", "erro": "entre tipos incompatíveis" }
+      ]
+    },
+    {
+      "id": "op-igualdade",
+      "categoria": "operadores",
+      "titulo": "Igualdade (==, !=)",
+      "sintaxe": "a == b | a != b",
+      "descricao": "Compara dois valores do mesmo tipo: número com número (por valor, 1 == 1.0), bool com bool, texto ou enum com texto. Comparar um enum com um texto fora dos seus values é erro de check.",
+      "status": "aceito",
+      "observacao": "Números são comparados por valor: 0.10 == 0.1 é verdadeiro.",
+      "cobre": ["_==_", "_!=_"],
+      "exemplos": [
+        { "cel": "input.canal == \"app\"", "esperado": "aceita" },
+        { "cel": "0.10 == 0.1", "esperado": "aceita", "resultado": "true" },
+        { "cel": "input.canal == \"site\"", "esperado": "rejeita", "erro": "valor inválido \"site\" para enum" },
+        { "cel": "input.ativo != 1", "esperado": "rejeita", "erro": "entre tipos incompatíveis" }
+      ]
+    },
+    {
+      "id": "op-e-ou",
+      "categoria": "operadores",
+      "titulo": "E / OU lógicos (&&, ||)",
+      "sintaxe": "a && b | a || b",
+      "descricao": "Conjunção e disjunção entre dois bool. && tem precedência maior que ||.",
+      "status": "aceito",
+      "observacao": "No cel-go, && e || são comutativos em relação a erros: false && erro dá false. No vou, a avaliação é da esquerda para a direita com curto-circuito, e um erro do lado avaliado vira evaluation_error. Veja \"Erros de avaliação\".",
+      "cobre": ["_&&_", "_||_"],
+      "exemplos": [
+        { "cel": "input.score > 0.6 || input.renda < 12000", "esperado": "aceita" },
+        { "cel": "true || false && false", "esperado": "aceita", "resultado": "true" },
+        { "cel": "input.ativo && 1", "esperado": "rejeita", "erro": "entre tipos incompatíveis" }
+      ]
+    },
+    {
+      "id": "op-nao",
+      "categoria": "operadores",
+      "titulo": "Negação lógica (!)",
+      "sintaxe": "!a",
+      "descricao": "Inverte um bool.",
+      "status": "aceito",
+      "cobre": ["!_"],
+      "exemplos": [
+        { "cel": "!input.ativo", "esperado": "aceita" },
+        { "cel": "!input.idade", "esperado": "rejeita", "erro": "operador ! exige bool" }
+      ]
+    },
+    {
+      "id": "op-ternario",
+      "categoria": "operadores",
+      "titulo": "Condicional (? :)",
+      "sintaxe": "condição ? se_verdadeiro : se_falso",
+      "descricao": "Escolhe um de dois valores conforme a condição bool. Os dois ramos precisam ter tipos compatíveis: números (int e decimal misturam), bool com bool, texto ou enum com texto.",
+      "status": "aceito",
+      "cobre": ["_?_:_"],
+      "exemplos": [
+        { "cel": "input.score > 0.8 ? \"prime\" : \"standard\"", "esperado": "aceita" },
+        { "cel": "true ? 1 : 2.5", "esperado": "aceita", "resultado": "1" },
+        { "cel": "input.ativo ? 1 : \"a\"", "esperado": "rejeita", "erro": "ramos do ternário com tipos incompatíveis" }
+      ]
+    },
+    {
+      "id": "op-in",
+      "categoria": "operadores",
+      "titulo": "Pertence (in)",
+      "sintaxe": "x in [literal, literal, ...]",
+      "descricao": "Verdadeiro se x é igual a algum item da lista. No vou, o lado direito precisa ser uma lista literal não vazia, e os itens precisam ser literais do mesmo tipo de x. Para enum, cada item é conferido contra os values.",
+      "status": "aceito",
+      "observacao": "No cel-go, `in` aceita qualquer lista ou mapa (inclusive variáveis). No vou, só lista literal.",
+      "cobre": ["@in", "in", "_in_"],
+      "exemplos": [
+        { "cel": "input.canal in [\"app\", \"loja\"]", "esperado": "aceita" },
+        { "cel": "input.idade in [18, 21, -1]", "esperado": "aceita" },
+        { "cel": "2 in [1, 2.0]", "esperado": "aceita", "resultado": "true" },
+        { "cel": "input.canal in [\"site\"]", "esperado": "rejeita", "erro": "valor inválido \"site\" para enum" },
+        { "cel": "\"a\" in {\"a\": 1}", "esperado": "rejeita", "erro": "`in` exige lista literal à direita" }
+      ]
+    },
+    {
+      "id": "op-indexacao",
+      "categoria": "operadores",
+      "titulo": "Indexação ([ ])",
+      "sintaxe": "lista[i] | mapa[chave]",
+      "descricao": "Acesso a um item de lista ou mapa.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem listas nem mapas como valores, então não há indexação.",
+      "cobre": ["_[_]"],
+      "exemplos": [{ "cel": "[1, 2][0]", "esperado": "rejeita", "erro": "construção não suportada: indexação" }]
+    },
+    {
+      "id": "op-campo",
+      "categoria": "operadores",
+      "titulo": "Acesso a campo (.)",
+      "sintaxe": "input.nome | var.nome | output.nome",
+      "descricao": "No vou, o ponto só aparece para ler um nome declarado num dos três namespaces: input.* (inputs, somente leitura), var.* (intermediárias) e output.* (contrato de saída). Acesso encadeado (a.b.c) não existe.",
+      "status": "aceito",
+      "observacao": "No CEL, var é palavra reservada. O vou reescreve var. antes do parse, então var.segmento funciona normalmente.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "var.segmento == \"prime\"", "esperado": "aceita" },
+        { "cel": "output.taxa * 2", "esperado": "aceita" },
+        { "cel": "input.endereco.cep", "esperado": "rejeita", "erro": "acesso encadeado a campo" }
+      ]
+    },
+    {
+      "id": "op-precedencia",
+      "categoria": "operadores",
+      "titulo": "Precedência dos operadores",
+      "sintaxe": "( ) > ! -x > * / % > + - > < <= > >= == != in > && > || > ? :",
+      "descricao": "Da maior para a menor precedência: chamada, campo e indexação; unários ! e -; * / %; + -; relacionais, igualdade e in (todos no mesmo nível); &&; ||; e por último o condicional ? :. Na dúvida, use parênteses.",
+      "status": "aceito",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "1 + 2 * 3", "esperado": "aceita", "resultado": "7" },
+        { "cel": "(1 + 2) * 3", "esperado": "aceita", "resultado": "9" },
+        { "cel": "true || false ? 1 : 2", "esperado": "aceita", "resultado": "1" },
+        { "cel": "-2 * -3 > 5 && !false", "esperado": "aceita", "resultado": "true" }
+      ]
+    },
+    {
+      "id": "fn-min",
+      "categoria": "funcoes",
+      "titulo": "min",
+      "sintaxe": "min(a, b[, c...])",
+      "descricao": "Menor de dois ou mais números. O resultado é int se todos os argumentos forem int; senão, decimal.",
+      "status": "aceito",
+      "observacao": "Função do vou: não existe no ambiente padrão do cel-go (lá, o equivalente é math.least, da extensão ext.Math, que o vou não carrega).",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "min(output.taxa, 0.25)", "esperado": "aceita" },
+        { "cel": "min(3, 1, 2)", "esperado": "aceita", "resultado": "1" },
+        { "cel": "min(1)", "esperado": "rejeita", "erro": "min exige ao menos 2 argumentos" }
+      ]
+    },
+    {
+      "id": "fn-max",
+      "categoria": "funcoes",
+      "titulo": "max",
+      "sintaxe": "max(a, b[, c...])",
+      "descricao": "Maior de dois ou mais números, com as mesmas regras de tipo de min.",
+      "status": "aceito",
+      "observacao": "Função do vou: não existe no ambiente padrão do cel-go (lá, o equivalente é math.greatest, da extensão ext.Math).",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "max(input.renda * 0.3, 500)", "esperado": "aceita" },
+        { "cel": "max(0.1, 0.25)", "esperado": "aceita", "resultado": "0.25" },
+        { "cel": "max(input.nome, 1)", "esperado": "rejeita", "erro": "max: argumento 1 deve ser número" }
+      ]
+    },
+    {
+      "id": "fn-abs",
+      "categoria": "funcoes",
+      "titulo": "abs",
+      "sintaxe": "abs(x)",
+      "descricao": "Valor absoluto de um número. O tipo do resultado é o do argumento.",
+      "status": "aceito",
+      "observacao": "Função do vou: não existe no ambiente padrão do cel-go (lá, o equivalente é math.abs, da extensão ext.Math).",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "abs(input.renda - 1000)", "esperado": "aceita" },
+        { "cel": "abs(-2.5)", "esperado": "aceita", "resultado": "2.5" },
+        { "cel": "abs(1, 2)", "esperado": "rejeita", "erro": "abs exige 1 argumento" }
+      ]
+    },
+    {
+      "id": "fn-int",
+      "categoria": "funcoes",
+      "titulo": "int",
+      "sintaxe": "int(x)",
+      "descricao": "Conversão para int no cel-go (trunca double, converte texto).",
+      "status": "rejeitado",
+      "observacao": "O vou não tem funções de conversão. Para truncar um número, use round(x, 0, \"down\").",
+      "cobre": ["int"],
+      "exemplos": [
+        { "cel": "int(input.score * 10)", "esperado": "rejeita", "erro": "construção não suportada: função \"int\"" },
+        { "cel": "round(input.score * 10, 0, \"down\")", "esperado": "aceita" }
+      ]
+    },
+    {
+      "id": "fn-uint",
+      "categoria": "funcoes",
+      "titulo": "uint",
+      "sintaxe": "uint(x)",
+      "descricao": "Conversão para uint no cel-go.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem o tipo uint.",
+      "cobre": ["uint"],
+      "exemplos": [{ "cel": "uint(input.idade)", "esperado": "rejeita", "erro": "construção não suportada: função \"uint\"" }]
+    },
+    {
+      "id": "fn-double",
+      "categoria": "funcoes",
+      "titulo": "double",
+      "sintaxe": "double(x)",
+      "descricao": "Conversão para double no cel-go.",
+      "status": "rejeitado",
+      "observacao": "Não é necessária no vou: int e decimal se misturam livremente e o resultado vira decimal.",
+      "cobre": ["double"],
+      "exemplos": [
+        { "cel": "double(input.idade) / 2", "esperado": "rejeita", "erro": "construção não suportada: função \"double\"" },
+        { "cel": "input.idade / 2", "esperado": "aceita" }
+      ]
+    },
+    {
+      "id": "fn-string",
+      "categoria": "funcoes",
+      "titulo": "string",
+      "sintaxe": "string(x)",
+      "descricao": "Conversão para texto no cel-go.",
+      "status": "rejeitado",
+      "observacao": "O vou não converte números em texto. Para escolher um texto conforme um número, use o condicional ou uma decision_table.",
+      "cobre": ["string"],
+      "exemplos": [{ "cel": "string(input.idade)", "esperado": "rejeita", "erro": "construção não suportada: função \"string\"" }]
+    },
+    {
+      "id": "fn-bytes",
+      "categoria": "funcoes",
+      "titulo": "bytes",
+      "sintaxe": "bytes(x)",
+      "descricao": "Conversão de texto para bytes no cel-go.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem o tipo bytes.",
+      "cobre": ["bytes"],
+      "exemplos": [{ "cel": "bytes(input.nome)", "esperado": "rejeita", "erro": "construção não suportada: função \"bytes\"" }]
+    },
+    {
+      "id": "fn-bool",
+      "categoria": "funcoes",
+      "titulo": "bool",
+      "sintaxe": "bool(x)",
+      "descricao": "Conversão de texto (\"true\"/\"false\") para bool no cel-go.",
+      "status": "rejeitado",
+      "observacao": "Declare o input como bool no contrato em vez de convertê-lo na expressão.",
+      "cobre": ["bool"],
+      "exemplos": [{ "cel": "bool(input.nome)", "esperado": "rejeita", "erro": "construção não suportada: função \"bool\"" }]
+    },
+    {
+      "id": "fn-dyn",
+      "categoria": "funcoes",
+      "titulo": "dyn",
+      "sintaxe": "dyn(x)",
+      "descricao": "No cel-go, marca um valor como dinâmico para adiar o type-check até a avaliação.",
+      "status": "rejeitado",
+      "observacao": "No vou, toda expressão é tipada no check. Não há tipo dinâmico.",
+      "cobre": ["dyn"],
+      "exemplos": [{ "cel": "dyn(input.score) > 1", "esperado": "rejeita", "erro": "construção não suportada: função \"dyn\"" }]
+    },
+    {
+      "id": "fn-type",
+      "categoria": "funcoes",
+      "titulo": "type",
+      "sintaxe": "type(x)",
+      "descricao": "Devolve o tipo de um valor no cel-go (por exemplo, type(1) == int).",
+      "status": "rejeitado",
+      "observacao": "No vou, os tipos são fixos no contrato e conferidos no check.",
+      "cobre": ["type"],
+      "exemplos": [{ "cel": "type(input.score)", "esperado": "rejeita", "erro": "construção não suportada: função \"type\"" }]
+    },
+    {
+      "id": "fn-size",
+      "categoria": "funcoes",
+      "titulo": "size",
+      "sintaxe": "size(x) | x.size()",
+      "descricao": "Tamanho de um texto (em code points), bytes, lista ou mapa no cel-go.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem funções de texto nem listas.",
+      "cobre": ["size"],
+      "exemplos": [
+        { "cel": "size(input.nome) > 3", "esperado": "rejeita", "erro": "construção não suportada: função \"size\"" },
+        { "cel": "input.nome.size() > 3", "esperado": "rejeita", "erro": "chamada de método .size()" }
+      ]
+    },
+    {
+      "id": "fn-contains",
+      "categoria": "funcoes",
+      "titulo": "contains",
+      "sintaxe": "texto.contains(parte)",
+      "descricao": "Verdadeiro se o texto contém a parte, no cel-go.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem chamadas de método. Para comparar com um conjunto fixo de textos, use == ou in.",
+      "cobre": ["contains"],
+      "exemplos": [{ "cel": "input.nome.contains(\"Silva\")", "esperado": "rejeita", "erro": "chamada de método .contains()" }]
+    },
+    {
+      "id": "fn-startswith",
+      "categoria": "funcoes",
+      "titulo": "startsWith",
+      "sintaxe": "texto.startsWith(prefixo)",
+      "descricao": "Verdadeiro se o texto começa com o prefixo, no cel-go.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem chamadas de método.",
+      "cobre": ["startsWith"],
+      "exemplos": [{ "cel": "input.nome.startsWith(\"A\")", "esperado": "rejeita", "erro": "chamada de método .startsWith()" }]
+    },
+    {
+      "id": "fn-endswith",
+      "categoria": "funcoes",
+      "titulo": "endsWith",
+      "sintaxe": "texto.endsWith(sufixo)",
+      "descricao": "Verdadeiro se o texto termina com o sufixo, no cel-go.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem chamadas de método.",
+      "cobre": ["endsWith"],
+      "exemplos": [{ "cel": "input.nome.endsWith(\"a\")", "esperado": "rejeita", "erro": "chamada de método .endsWith()" }]
+    },
+    {
+      "id": "fn-matches",
+      "categoria": "funcoes",
+      "titulo": "matches",
+      "sintaxe": "matches(texto, regex) | texto.matches(regex)",
+      "descricao": "Verdadeiro se o texto casa com a expressão regular RE2, no cel-go.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem expressões regulares.",
+      "cobre": ["matches"],
+      "exemplos": [
+        { "cel": "matches(input.nome, \"^A\")", "esperado": "rejeita", "erro": "construção não suportada: função \"matches\"" },
+        { "cel": "input.nome.matches(\"^A\")", "esperado": "rejeita", "erro": "chamada de método .matches()" }
+      ]
+    },
+    {
+      "id": "fn-timestamp",
+      "categoria": "funcoes",
+      "titulo": "timestamp",
+      "sintaxe": "timestamp(\"2026-01-31T10:00:00Z\")",
+      "descricao": "Cria um instante (RFC 3339) no cel-go.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem datas. Envie a informação já calculada como input numérico (por exemplo, idade em meses) ou enum.",
+      "cobre": ["timestamp"],
+      "exemplos": [{ "cel": "timestamp(\"2026-01-31T10:00:00Z\")", "esperado": "rejeita", "erro": "construção não suportada: função \"timestamp\"" }]
+    },
+    {
+      "id": "fn-duration",
+      "categoria": "funcoes",
+      "titulo": "duration",
+      "sintaxe": "duration(\"1h30m\")",
+      "descricao": "Cria uma duração no cel-go.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem durações. Envie o valor como input numérico (por exemplo, prazo em dias).",
+      "cobre": ["duration"],
+      "exemplos": [{ "cel": "duration(\"1h\")", "esperado": "rejeita", "erro": "construção não suportada: função \"duration\"" }]
+    },
+    {
+      "id": "fn-getfullyear",
+      "categoria": "funcoes",
+      "titulo": "getFullYear",
+      "sintaxe": "instante.getFullYear([fuso])",
+      "descricao": "Ano de um timestamp no cel-go.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem datas nem chamadas de método.",
+      "cobre": ["getFullYear"],
+      "exemplos": [{ "cel": "timestamp(\"2026-01-31T10:00:00Z\").getFullYear()", "esperado": "rejeita", "erro": "chamada de método .getFullYear()" }]
+    },
+    {
+      "id": "fn-getmonth",
+      "categoria": "funcoes",
+      "titulo": "getMonth",
+      "sintaxe": "instante.getMonth([fuso])",
+      "descricao": "Mês de um timestamp no cel-go, de 0 (janeiro) a 11.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem datas nem chamadas de método.",
+      "cobre": ["getMonth"],
+      "exemplos": [{ "cel": "timestamp(\"2026-01-31T10:00:00Z\").getMonth()", "esperado": "rejeita", "erro": "chamada de método .getMonth()" }]
+    },
+    {
+      "id": "fn-getdate",
+      "categoria": "funcoes",
+      "titulo": "getDate",
+      "sintaxe": "instante.getDate([fuso])",
+      "descricao": "Dia do mês de um timestamp no cel-go, a partir de 1.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem datas nem chamadas de método.",
+      "cobre": ["getDate"],
+      "exemplos": [{ "cel": "timestamp(\"2026-01-31T10:00:00Z\").getDate()", "esperado": "rejeita", "erro": "chamada de método .getDate()" }]
+    },
+    {
+      "id": "fn-getdayofmonth",
+      "categoria": "funcoes",
+      "titulo": "getDayOfMonth",
+      "sintaxe": "instante.getDayOfMonth([fuso])",
+      "descricao": "Dia do mês de um timestamp no cel-go, a partir de 0.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem datas nem chamadas de método.",
+      "cobre": ["getDayOfMonth"],
+      "exemplos": [{ "cel": "timestamp(\"2026-01-31T10:00:00Z\").getDayOfMonth()", "esperado": "rejeita", "erro": "chamada de método .getDayOfMonth()" }]
+    },
+    {
+      "id": "fn-getdayofweek",
+      "categoria": "funcoes",
+      "titulo": "getDayOfWeek",
+      "sintaxe": "instante.getDayOfWeek([fuso])",
+      "descricao": "Dia da semana de um timestamp no cel-go, de 0 (domingo) a 6.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem datas nem chamadas de método.",
+      "cobre": ["getDayOfWeek"],
+      "exemplos": [{ "cel": "timestamp(\"2026-01-31T10:00:00Z\").getDayOfWeek()", "esperado": "rejeita", "erro": "chamada de método .getDayOfWeek()" }]
+    },
+    {
+      "id": "fn-getdayofyear",
+      "categoria": "funcoes",
+      "titulo": "getDayOfYear",
+      "sintaxe": "instante.getDayOfYear([fuso])",
+      "descricao": "Dia do ano de um timestamp no cel-go, a partir de 0.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem datas nem chamadas de método.",
+      "cobre": ["getDayOfYear"],
+      "exemplos": [{ "cel": "timestamp(\"2026-01-31T10:00:00Z\").getDayOfYear()", "esperado": "rejeita", "erro": "chamada de método .getDayOfYear()" }]
+    },
+    {
+      "id": "fn-gethours",
+      "categoria": "funcoes",
+      "titulo": "getHours",
+      "sintaxe": "instante.getHours([fuso]) | duracao.getHours()",
+      "descricao": "Hora de um timestamp, ou total de horas de uma duração, no cel-go.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem datas nem chamadas de método.",
+      "cobre": ["getHours"],
+      "exemplos": [{ "cel": "duration(\"90m\").getHours()", "esperado": "rejeita", "erro": "chamada de método .getHours()" }]
+    },
+    {
+      "id": "fn-getminutes",
+      "categoria": "funcoes",
+      "titulo": "getMinutes",
+      "sintaxe": "instante.getMinutes([fuso]) | duracao.getMinutes()",
+      "descricao": "Minuto de um timestamp, ou total de minutos de uma duração, no cel-go.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem datas nem chamadas de método.",
+      "cobre": ["getMinutes"],
+      "exemplos": [{ "cel": "duration(\"90m\").getMinutes()", "esperado": "rejeita", "erro": "chamada de método .getMinutes()" }]
+    },
+    {
+      "id": "fn-getseconds",
+      "categoria": "funcoes",
+      "titulo": "getSeconds",
+      "sintaxe": "instante.getSeconds([fuso]) | duracao.getSeconds()",
+      "descricao": "Segundo de um timestamp, ou total de segundos de uma duração, no cel-go.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem datas nem chamadas de método.",
+      "cobre": ["getSeconds"],
+      "exemplos": [{ "cel": "duration(\"90m\").getSeconds()", "esperado": "rejeita", "erro": "chamada de método .getSeconds()" }]
+    },
+    {
+      "id": "fn-getmilliseconds",
+      "categoria": "funcoes",
+      "titulo": "getMilliseconds",
+      "sintaxe": "instante.getMilliseconds([fuso]) | duracao.getMilliseconds()",
+      "descricao": "Milissegundos de um timestamp ou de uma duração, no cel-go.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem datas nem chamadas de método.",
+      "cobre": ["getMilliseconds"],
+      "exemplos": [{ "cel": "duration(\"1s\").getMilliseconds()", "esperado": "rejeita", "erro": "chamada de método .getMilliseconds()" }]
+    },
+    {
+      "id": "mac-has",
+      "categoria": "macros",
+      "titulo": "has",
+      "sintaxe": "has(mensagem.campo)",
+      "descricao": "No cel-go, testa se um campo está presente numa mensagem ou chave num mapa.",
+      "status": "rejeitado",
+      "observacao": "O vou liga o parser sem macros, então has vira uma chamada comum e é rejeitada. Para inputs opcionais, declare required: false com um default.",
+      "cobre": ["has"],
+      "exemplos": [{ "cel": "has(input.nome)", "esperado": "rejeita", "erro": "construção não suportada: função \"has\"" }]
+    },
+    {
+      "id": "mac-all",
+      "categoria": "macros",
+      "titulo": "all",
+      "sintaxe": "lista.all(x, predicado)",
+      "descricao": "No cel-go, verdadeiro se o predicado vale para todos os itens.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem listas nem macros de comprehension. Combine condições com && ou use uma decision_table.",
+      "cobre": ["all"],
+      "exemplos": [{ "cel": "[1, 2].all(x, x > 0)", "esperado": "rejeita", "erro": "construção não suportada: chamada de método .all()" }]
+    },
+    {
+      "id": "mac-exists",
+      "categoria": "macros",
+      "titulo": "exists",
+      "sintaxe": "lista.exists(x, predicado)",
+      "descricao": "No cel-go, verdadeiro se o predicado vale para algum item.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem listas nem macros de comprehension. Para \"algum destes valores\", use `in` com lista literal.",
+      "cobre": ["exists"],
+      "exemplos": [
+        { "cel": "[1, 2].exists(x, x > 1)", "esperado": "rejeita", "erro": "construção não suportada: chamada de método .exists()" },
+        { "cel": "input.idade in [1, 2]", "esperado": "aceita" }
+      ]
+    },
+    {
+      "id": "mac-exists-one",
+      "categoria": "macros",
+      "titulo": "exists_one / existsOne",
+      "sintaxe": "lista.exists_one(x, predicado) | lista.existsOne(x, predicado)",
+      "descricao": "No cel-go, verdadeiro se o predicado vale para exatamente um item. existsOne é o nome alternativo.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem listas nem macros de comprehension.",
+      "cobre": ["exists_one", "existsOne"],
+      "exemplos": [
+        { "cel": "[1, 2].exists_one(x, x > 1)", "esperado": "rejeita", "erro": "construção não suportada: chamada de método .exists_one()" },
+        { "cel": "[1, 2].existsOne(x, x > 1)", "esperado": "rejeita", "erro": "construção não suportada: chamada de método .existsOne()" }
+      ]
+    },
+    {
+      "id": "mac-map",
+      "categoria": "macros",
+      "titulo": "map",
+      "sintaxe": "lista.map(x, transformação) | lista.map(x, filtro, transformação)",
+      "descricao": "No cel-go, cria uma lista transformando cada item, opcionalmente só os que passam no filtro.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem listas nem macros de comprehension.",
+      "cobre": ["map"],
+      "exemplos": [
+        { "cel": "[1, 2].map(x, x * 2)", "esperado": "rejeita", "erro": "construção não suportada: chamada de método .map()" },
+        { "cel": "[1, 2].map(x, x > 1, x * 2)", "esperado": "rejeita", "erro": "construção não suportada: chamada de método .map()" }
+      ]
+    },
+    {
+      "id": "mac-filter",
+      "categoria": "macros",
+      "titulo": "filter",
+      "sintaxe": "lista.filter(x, predicado)",
+      "descricao": "No cel-go, cria uma lista só com os itens que passam no predicado.",
+      "status": "rejeitado",
+      "observacao": "O vou não tem listas nem macros de comprehension.",
+      "cobre": ["filter"],
+      "exemplos": [{ "cel": "[1, 2].filter(x, x > 1)", "esperado": "rejeita", "erro": "construção não suportada: chamada de método .filter()" }]
+    },
+    {
+      "id": "dec-tipo",
+      "categoria": "decimais",
+      "titulo": "Tipo decimal (decimal128)",
+      "sintaxe": "decimal",
+      "descricao": "Todo número do vou é decimal exato (biblioteca apd, contexto decimal128: 34 dígitos significativos). Nunca há float64. int é um decimal sem casas. Só as divisões inexatas arredondam no meio do cálculo.",
+      "status": "aceito",
+      "observacao": "O cel-go não tem tipo decimal: tem int (64 bits), uint e double (IEEE-754). A sintaxe é a do CEL, mas a semântica numérica é a do vou.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "0.1234567890123456789012345 * 2", "esperado": "aceita", "resultado": "0.246913578024691357802469" },
+        { "cel": "input.score * 100", "esperado": "aceita" }
+      ]
+    },
+    {
+      "id": "dec-literal-exato",
+      "categoria": "decimais",
+      "titulo": "Literal decimal exato",
+      "sintaxe": "0.1",
+      "descricao": "Literais numéricos são lidos pelo texto: 0.1 é exatamente 0,1, e não o double binário mais próximo. Por isso 0.1 + 0.2 == 0.3 é verdadeiro. A comparação é por valor (0.10 == 0.1), e um output sem scale sai sem zeros à direita.",
+      "status": "aceito",
+      "observacao": "No cel-go (e em double), 0.1 + 0.2 == 0.3 é falso, porque 0.1 + 0.2 dá 0.30000000000000004.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "0.1 + 0.2 == 0.3", "esperado": "aceita", "resultado": "true" },
+        { "cel": "0.1 + 0.2", "esperado": "aceita", "resultado": "0.3" }
+      ]
+    },
+    {
+      "id": "dec-mistura",
+      "categoria": "decimais",
+      "titulo": "Mistura de int e decimal",
+      "sintaxe": "int (+ - * min max) decimal → decimal",
+      "descricao": "int e decimal se misturam livremente. Uma operação com pelo menos um decimal produz decimal; só int com int produz int (exceto /, que é sempre decimal). Um output int só aceita expressão int; um output decimal aceita as duas.",
+      "status": "aceito",
+      "observacao": "No cel-go, misturar int e double é erro de type-check (no matching overload) sem conversão explícita.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "input.idade + 0.5", "esperado": "aceita" },
+        { "cel": "2 * 1.25", "esperado": "aceita", "resultado": "2.5" },
+        { "cel": "min(2, 1.5)", "esperado": "aceita", "resultado": "1.5" }
+      ]
+    },
+    {
+      "id": "dec-divisao",
+      "categoria": "decimais",
+      "titulo": "Divisão sempre decimal",
+      "sintaxe": "a / b → decimal",
+      "descricao": "/ produz decimal mesmo entre dois int. Quando o resultado não é exato, ele é arredondado em 34 dígitos significativos com o modo de arredondamento da política.",
+      "status": "aceito",
+      "observacao": "No cel-go, 1 / 3 entre int dá 0 (divisão inteira).",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "1 / 4", "esperado": "aceita", "resultado": "0.25" },
+        { "cel": "1 / 3", "esperado": "aceita", "resultado": "0.3333333333333333333333333333333333" },
+        { "cel": "2 / 3", "esperado": "aceita", "arredondamento": "down", "resultado": "0.6666666666666666666666666666666666" }
+      ]
+    },
+    {
+      "id": "dec-round",
+      "categoria": "decimais",
+      "titulo": "round",
+      "sintaxe": "round(x, casas[, modo])",
+      "descricao": "Arredonda x para o número de casas (int) no meio do cálculo. O modo é um texto literal: \"half_up\", \"half_even\" ou \"down\". Sem o terceiro argumento, vale o modo de arredondamento da política (rounding). O resultado é decimal.",
+      "status": "aceito",
+      "observacao": "Função do vou: não existe no ambiente padrão do cel-go (a extensão ext.Math tem math.round, só para double e sem casas).",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "round(input.renda / 12, 2)", "esperado": "aceita" },
+        { "cel": "round(0.125, 2, \"half_even\")", "esperado": "aceita", "resultado": "0.12" },
+        { "cel": "round(0.125, 2)", "esperado": "aceita", "arredondamento": "half_up", "resultado": "0.13" },
+        { "cel": "round(0.125, 2)", "esperado": "aceita", "arredondamento": "half_even", "resultado": "0.12" },
+        { "cel": "round(input.score, 2, \"ceil\")", "esperado": "rejeita", "erro": "round: modo inválido \"ceil\"" },
+        { "cel": "round(input.score, 1.5)", "esperado": "rejeita", "erro": "round: número de casas deve ser int" }
+      ]
+    },
+    {
+      "id": "dec-modo-politica",
+      "categoria": "decimais",
+      "titulo": "Modo de arredondamento da política",
+      "sintaxe": "rounding: half_up | half_even | down",
+      "descricao": "rounding é obrigatório na política, sem padrão implícito. Ele vale para round sem modo explícito, para as divisões inexatas e para a escala dos outputs que não declaram rounding próprio. half_up: 0,125 → 0,13. half_even: 0,125 → 0,12 (empate vai para o par). down: 0,129 → 0,12 (trunca em direção a zero).",
+      "status": "aceito",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "round(0.129, 2)", "esperado": "aceita", "arredondamento": "down", "resultado": "0.12" },
+        { "cel": "round(-0.125, 2)", "esperado": "aceita", "arredondamento": "half_up", "resultado": "-0.13" },
+        { "cel": "round(0.135, 2)", "esperado": "aceita", "arredondamento": "half_even", "resultado": "0.14" }
+      ]
+    },
+    {
+      "id": "dec-scale",
+      "categoria": "decimais",
+      "titulo": "Escala do output (scale e rounding)",
+      "sintaxe": "outputs: { taxa: { type: decimal, scale: 2[, rounding: down] } }",
+      "descricao": "Um output decimal com scale é serializado com exatamente scale casas decimais (zeros à direita incluídos), depois do on_unresolved. O arredondamento usa o rounding do output, se declarado (exige scale), ou o da política. O trace registra o valor antes e depois quando ele muda. Sem scale, o output sai com a representação exata do cálculo.",
+      "status": "aceito",
+      "observacao": "O número do literal (texto exato) e o valor serializado podem diferir: 0.5 num output com scale: 2 sai como 0.50.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "0.5", "esperado": "aceita", "escala": 2, "resultado": "0.50" },
+        { "cel": "1.005", "esperado": "aceita", "escala": 2, "arredondamento": "half_up", "resultado": "1.01" },
+        { "cel": "1.009", "esperado": "aceita", "escala": 2, "arredondamento": "down", "resultado": "1.00" },
+        { "cel": "10 / 3", "esperado": "aceita", "escala": 4, "resultado": "3.3333" }
+      ]
+    },
+    {
+      "id": "tip-namespaces",
+      "categoria": "tipos",
+      "titulo": "Namespaces e nomes declarados",
+      "sintaxe": "input.<nome> | var.<nome> | output.<nome>",
+      "descricao": "Todo nome precisa estar declarado no contrato (inputs, vars ou outputs). Um identificador solto, um namespace desconhecido ou um nome não declarado é erro de check.",
+      "status": "aceito",
+      "observacao": "No cel-go, os nomes vêm das variáveis declaradas no ambiente. No vou, vêm do contrato da política.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "input.score > 0.5", "esperado": "aceita" },
+        { "cel": "score > 0.5", "esperado": "rejeita", "erro": "referência \"score\" sem campo" },
+        { "cel": "cliente.score > 0.5", "esperado": "rejeita", "erro": "namespace desconhecido \"cliente\"" },
+        { "cel": "input.renda_mensal > 0", "esperado": "rejeita", "erro": "não declarado" }
+      ]
+    },
+    {
+      "id": "tip-enum",
+      "categoria": "tipos",
+      "titulo": "Enum",
+      "sintaxe": "input.canal == \"app\"",
+      "descricao": "Um enum é um texto restrito aos values do contrato. Comparações e listas de `in` com literais fora dos values são erro de check, o que pega erros de digitação antes do deploy.",
+      "status": "aceito",
+      "observacao": "O CEL tem enums de protobuf (números). O enum do vou é um texto validado.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "input.canal != \"loja\"", "esperado": "aceita" },
+        { "cel": "input.canal == \"App\"", "esperado": "rejeita", "erro": "valor inválido \"App\" para enum" }
+      ]
+    },
+    {
+      "id": "tip-checagem-estatica",
+      "categoria": "tipos",
+      "titulo": "Tipagem estática",
+      "sintaxe": "—",
+      "descricao": "Toda expressão é tipada no check: o tipo do resultado precisa caber no alvo da atribuição (bool, int, decimal, string ou enum), e a condição de when precisa ser bool. Erros de tipo aparecem no editor e no vou check, nunca em produção.",
+      "status": "aceito",
+      "observacao": "O cel-go permite tipos dinâmicos (dyn) e erros de tipo em tempo de avaliação (no such overload). No vou, isso não existe.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "input.score + \"a\"", "esperado": "rejeita", "erro": "operação + entre tipos incompatíveis" },
+        { "cel": "input.ativo ? input.score : 0", "esperado": "aceita" }
+      ]
+    },
+    {
+      "id": "tip-erros-avaliacao",
+      "categoria": "tipos",
+      "titulo": "Erros de avaliação",
+      "sintaxe": "evaluation_error",
+      "descricao": "O único erro possível em tempo de avaliação é aritmético, como a divisão por zero. A resposta é 422 com code evaluation_error e o id do nó. Qualquer erro dentro de uma expressão interrompe a decisão, mesmo do lado de um || cujo resultado já seria verdadeiro.",
+      "status": "aceito",
+      "observacao": "No cel-go, erros são absorvidos por && e || quando o outro lado decide o resultado (erro || true dá true). No vou, não são.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "1 / 0", "esperado": "aceita", "resultado": "evaluation_error" },
+        { "cel": "1 / 0 > 1 || true", "esperado": "aceita", "resultado": "evaluation_error" },
+        { "cel": "true || 1 / 0 > 1", "esperado": "aceita", "resultado": "true" }
+      ]
+    },
+    {
+      "id": "tip-sintaxe-invalida",
+      "categoria": "tipos",
+      "titulo": "Sintaxe inválida",
+      "sintaxe": "—",
+      "descricao": "Uma expressão que o parser do cel-go não reconhece gera o erro \"sintaxe CEL inválida\", com a primeira linha da mensagem do parser (posição e o que era esperado).",
+      "status": "rejeitado",
+      "observacao": "Erro do próprio parser do cel-go: a mensagem depois de \"sintaxe CEL inválida:\" é a dele. Atenção: igualdade é ==, não =.",
+      "cobre": [],
+      "exemplos": [
+        { "cel": "input.score >", "esperado": "rejeita", "erro": "sintaxe CEL inválida" },
+        { "cel": "input.score = 1", "esperado": "rejeita", "erro": "sintaxe CEL inválida" }
+      ]
+    },
+    {
+      "id": "tip-comentarios",
+      "categoria": "tipos",
+      "titulo": "Comentários",
+      "sintaxe": "// comentário até o fim da linha",
+      "descricao": "O parser do CEL aceita comentários de linha com //. Na política, prefira comentários do YAML (#), que ficam fora da expressão.",
+      "status": "aceito",
+      "cobre": [],
+      "exemplos": [{ "cel": "input.score > 0.5 // corte do segmento", "esperado": "aceita" }]
+    }
+  ]
+}

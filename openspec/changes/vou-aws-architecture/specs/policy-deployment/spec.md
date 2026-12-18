@@ -59,3 +59,22 @@ Os serviços SHALL ser acessíveis apenas pela rede interna. O ALB MUST ser inte
 #### Scenario: Acesso externo
 - **WHEN** uma requisição vem de fora da VPC ou das redes internas autorizadas
 - **THEN** ela não alcança o ALB nem as tasks
+
+### Requirement: Acesso do consumidor da POC
+O consumidor da POC (uma API Java no mesmo cluster ECS e na mesma VPC do vou) SHALL chamar o vou exclusivamente pelo ALB interno, em `https://<product>.vou.<domínio-interno>/decide`, resolvido pelo Route 53 privado. O `sg-vou-alb` MUST aceitar 443 a partir do security group do consumidor e MUST NOT aceitar dele a porta 8443 (listener de teste). O consumidor MUST NOT chamar as tasks do vou diretamente.
+
+#### Scenario: Chamada da API Java
+- **WHEN** a API Java envia `POST https://credito-pessoal.vou.<domínio-interno>/decide` com os inputs da política
+- **THEN** a requisição passa pelo ALB interno e chega ao target group ativo de `vou-credito-pessoal`
+
+#### Scenario: Consumidor tenta a listener de teste
+- **WHEN** a API Java tenta conectar em `:8443` do ALB
+- **THEN** o security group bloqueia a conexão
+
+#### Scenario: Consumidor tenta a task diretamente
+- **WHEN** a API Java tenta conectar no IP de uma task do vou na porta 8080
+- **THEN** o `sg-vou-task` bloqueia a conexão, porque só aceita tráfego de `sg-vou-alb`
+
+#### Scenario: Troca de versão transparente para o consumidor
+- **WHEN** um deploy blue/green desloca o tráfego para a nova versão
+- **THEN** a API Java continua chamando o mesmo endpoint, sem mudar configuração, e passa a receber `policy.version` da nova versão nas respostas

@@ -212,6 +212,28 @@ A auditoria de **qual versão está ativa** é coberta pelo registro. A auditori
 - Step Functions, CodeBuild, DynamoDB on-demand e EventBridge: centavos a poucos dólares por mês nesse volume.
 - O custo dominante tende a ser logs de auditoria de decisões (D10) e VPC endpoints de interface. Graviton (ARM64) reduz o Fargate em cerca de 20%.
 
+### D13. Conectividade dos consumidores (escopo da POC)
+
+Na POC, o consumidor é **uma API Java que roda no mesmo cluster ECS e na mesma VPC do vou**. O cluster é só um agrupamento lógico. O que define o caminho é estar na mesma VPC.
+
+```
+task Java ──▶ Route 53 privado (<product>.vou.<domínio-interno>) ──▶ ALB interno :443
+          ──▶ regra host-header ──▶ TG ativo (a|b, decidido pelo blue/green) ──▶ task vou :8080
+```
+
+- **Sem NLB.** O NLB não roteia por host e acrescenta 10 minutos a cada estágio do blue/green nativo (D5). Além disso, não expõe as métricas HTTP (`TargetResponseTime`, `HTTPCode_Target_*`) usadas pelos alarmes do bake time e balanceia por conexão, não por requisição.
+- **Security groups:** saída 443 de `sg-<consumidor-java>` para `sg-vou-alb`, e entrada 443 em `sg-vou-alb` a partir de `sg-<consumidor-java>`. A listener de teste (:8443) **não** é liberada para o consumidor. `sg-vou-task` continua aceitando só `sg-vou-alb`.
+- **O consumidor não chama as tasks diretamente** (IP da task, Cloud Map). O blue/green troca o tráfego no listener do ALB, e quem contorna o ALB fica preso no blue ou falha quando ele é desligado.
+- **Service Connect descartado:** removeria o salto do ALB (cerca de 1ms), mas o hook de testes (:8443) e os alarmes do bake time foram desenhados sobre o ALB. Com 300 TPS, o ALB não é gargalo.
+- **Contrato do cliente** (detalhado em `docs/arquitetura/aws/consumidores.md`):
+  - decimais como **número** JSON (`BigDecimal`, nunca `double` nem string, que dá 400);
+  - nenhum campo fora dos inputs da política (campo não declarado dá 400);
+  - `400` e `422` sem retry; `5xx` e erro de conexão com **uma** nova tentativa, segura porque `/decide` é puro e sem estado;
+  - keep-alive do cliente menor que o `idle_timeout` de 60s do ALB (ex.: `jdk.httpclient.keepalive.timeout=30`);
+  - timeout por tentativa da ordem de 100ms (ajustável ao SLA da API Java);
+  - registrar `policy.version` e `policy.digest` da resposta para auditoria.
+- **Fora da POC (evolução):** consumidores em outras VPCs (Transit Gateway ou peering, com a hosted zone associada) ou outras contas (PrivateLink: NLB com target type `alb` na frente do ALB). O NLB só entra nesse cenário, nunca no lugar do ALB.
+
 ## Mapa de adaptações do vou
 
 Esta seção apenas mapeia o que o vou precisa mudar. Nada é alterado nesta change.
@@ -254,7 +276,7 @@ Esta seção apenas mapeia o que o vou precisa mudar. Nada é alterado nesta cha
 - Qual ferramenta de IaC é padrão na empresa (Terraform ou CDK)?
 - A empresa já opera EKS? Se sim, Argo Rollouts vira alternativa a reavaliar.
 - Qual região (sa-east-1?) e quais exigências de residência de dados para os logs de decisão?
-- Os consumidores estão na mesma VPC/conta, ou precisam de PrivateLink ou Transit Gateway até o ALB interno?
+- ~~Os consumidores estão na mesma VPC/conta, ou precisam de PrivateLink ou Transit Gateway até o ALB interno?~~ **Resolvida para a POC (D13):** uma API Java na mesma VPC e no mesmo cluster ECS, via ALB interno. Fica em aberto apenas para consumidores futuros fora dessa VPC.
 - O rollback deve exigir aprovação de duas pessoas (ex.: flag mais confirmação), ou basta a role dedicada?
 - Quais inputs das políticas atuais contêm dados pessoais (para A6)?
 - Por quanto tempo reter os logs de decisão (regulatório)?

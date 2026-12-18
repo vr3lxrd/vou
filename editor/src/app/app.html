@@ -12,12 +12,18 @@
       <small>({{ state.policy.format().toUpperCase() }})</small></span>
     @if (state.policy.dirty()) { <span class="dirty" data-testid="dirty-indicator">alterações não salvas</span> }
   }
+  <button class="btn" [class.on]="state.section() === 'syntax'" (click)="state.section.set('syntax')" data-testid="btn-syntax">Syntax helper</button>
   <span class="engine" [attr.data-status]="state.engine.status()" data-testid="engine-status">
     {{ state.engine.status() === 'ready' ? 'motor ' + state.engine.version() : state.engine.status() === 'loading' ? 'carregando motor…' : 'motor indisponível' }}
   </span>
 </header>
 
-@if (!state.policy.loaded()) {
+@if (!state.policy.loaded() && state.section() === 'syntax') {
+  <main class="main standalone" data-testid="main">
+    <button class="link back" (click)="state.section.set('flow')" data-testid="syntax-back">← Início</button>
+    <vou-syntax-view />
+  </main>
+} @else if (!state.policy.loaded()) {
   <main class="welcome">
     <h2>Editor de políticas vou</h2>
     <p>Crie uma política nova ou abra um arquivo <code>.yaml</code>, <code>.yml</code> ou <code>.json</code>.</p>
@@ -40,6 +46,7 @@
         @case ('flow') { <vou-flow-view /> }
         @case ('tests') { <vou-tests-view /> }
         @case ('source') { <vou-source-view /> }
+        @case ('syntax') { <vou-syntax-view /> }
       }
     </main>
     <section class="bottom">

@@ -9,7 +9,7 @@ import { parsePath } from './path';
 import { EngineTimeoutError, VouEngine } from './vou-engine';
 import { renameRef } from '../shared/cel/tokenizer';
 
-export type Section = 'meta' | 'contracts' | 'flow' | 'tests' | 'source';
+export type Section = 'meta' | 'contracts' | 'flow' | 'tests' | 'source' | 'syntax';
 
 export const CHECK_DEBOUNCE_MS = 300;
 

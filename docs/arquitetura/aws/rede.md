@@ -16,7 +16,8 @@ O CodeBuild **não** precisa ficar na VPC: ele acessa S3 e ECR pelos endpoints p
 
 | SG | Entrada | Saída |
 |---|---|---|
-| `sg-vou-alb` | 443 e 8443 a partir dos CIDRs ou SGs dos consumidores autorizados; 8443 também a partir de `sg-vou-hook` | 8080 para `sg-vou-task` |
+| `sg-vou-alb` | 443 a partir dos SGs dos consumidores autorizados (na POC, `sg-<consumidor-java>`); 8443 **somente** a partir de `sg-vou-hook` (e, opcionalmente, de uma rede de operação) | 8080 para `sg-vou-task` |
+| `sg-<consumidor-java>` (do time da API Java) | — | 443 para `sg-vou-alb` (além das regras próprias da API) |
 | `sg-vou-task` | 8080 **somente** de `sg-vou-alb` | 443 para `sg-vou-endpoints` e para a prefix list do S3 (gateway) |
 | `sg-vou-hook` | — | 8443 para `sg-vou-alb`; 443 para `sg-vou-endpoints` e prefix lists de S3/DynamoDB |
 | `sg-vou-endpoints` | 443 de `sg-vou-task` e `sg-vou-hook` | — |
@@ -51,11 +52,14 @@ A listener de teste (:8443) não deve ficar exposta aos consumidores. Em produç
 | `sts` | Interface | Hook |
 | `monitoring` | Interface | Opcional, se o vou publicar métricas por API (com EMF não é necessário) |
 
-## Conectividade dos consumidores (questão em aberto)
+## Conectividade dos consumidores
+
+**POC (decidido, D13):** o consumidor é uma API Java no mesmo cluster ECS e na mesma VPC do vou. Ela chama `https://<product>.vou.<domínio-interno>/decide` pelo ALB interno, com o SG da API autorizado em `sg-vou-alb` na porta 443. Não há NLB, não se chama as tasks direto e a :8443 fica fechada para ela. Caminho, contrato e configuração do cliente Java estão em [consumidores.md](consumidores.md).
+
+Cenários fora da POC (evolução):
 
 | Cenário | Solução |
 |---|---|
-| Consumidores na mesma VPC | Direto: SG do consumidor autorizado em `sg-vou-alb` |
 | Outras VPCs da mesma organização | Transit Gateway (preferido) ou VPC peering. A hosted zone privada é associada às VPCs consumidoras. |
 | Contas ou redes com isolamento forte | PrivateLink: NLB na frente do ALB (target type `alb`) e endpoint service. Adiciona um salto, mas a latência continua em ~1ms. |
 | On-premises | Direct Connect / VPN até o TGW, com DNS via Route 53 Resolver inbound endpoint |

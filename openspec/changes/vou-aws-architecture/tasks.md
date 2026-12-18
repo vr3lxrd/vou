@@ -26,6 +26,7 @@
 - [x] 4.2 Documentar a rede: VPC, subnets, security groups, ALB interno com listeners de produção e teste, Route 53 privado e VPC endpoints
 - [x] 4.3 Documentar alarmes e dashboards por produto (métricas, limiares, janelas, M de N) e quais alarmes participam do bake time
 - [x] 4.4 Escrever o runbook operacional: como acionar o rollback por flag, como verificar a versão ativa, como liberar lock órfão e como realinhar o GitHub após rollback
+- [x] 4.5 Documentar a conectividade do consumidor da POC (API Java na mesma VPC e cluster ECS, D13): caminho, security groups e contrato do cliente em `docs/arquitetura/aws/consumidores.md`, e atualizar `rede.md`, o diagrama e o README
 
 ## 5. Mapa de adaptações do vou
 

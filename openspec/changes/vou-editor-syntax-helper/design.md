@@ -2,7 +2,7 @@
 
 O editor (`editor/`, change `vou-policy-editor`) é uma SPA Angular com navegação principal por seções (`state.section`: meta, contracts, flow, tests, source) e um painel inferior com as abas Validação e Simulador. As expressões são escritas num `vou-expr` (CodeMirror 6) com destaque CEL em `shared/cel/cel-language.ts`.
 
-O parser de expressões está em `internal/expr/expr.go`. Ele usa só o parser do `cel.dev/cel-go` v0.32.0 (com macros ligadas, para rejeitá-las com mensagem própria), sem o ambiente completo, para manter o WASM pequeno. O checker aceita um subconjunto:
+O parser de expressões está em `internal/expr/expr.go`. Ele usa só o parser do `cel.dev/cel-go` v0.32.0, **sem macros** (`parser.Macros()` vazio) e sem o ambiente completo, para manter o WASM pequeno. Assim, `has(x)` vira uma chamada de função comum e `lista.exists(...)` uma chamada de método, e as duas são rejeitadas como "construção não suportada". O checker aceita um subconjunto:
 
 - operadores `!`, `-` unário, `+ - *`, `/` (sempre decimal), `< <= > >=`, `&& ||`, `== !=`, ternário e `in`;
 - `min`, `max`, `abs`, `round(x, n[, modo])`;

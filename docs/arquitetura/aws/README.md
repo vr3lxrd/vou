@@ -64,6 +64,7 @@ O diagrama detalhado, com contas, VPC e fluxos numerados, está em [diagramas/ar
 | [adr/](adr/) | Decisões de arquitetura (ADRs 0001–0005) |
 | [iam.md](iam.md) | Matriz de roles e permissões |
 | [rede.md](rede.md) | VPC, subnets, security groups, ALB, DNS, endpoints |
+| [consumidores.md](consumidores.md) | Como a API Java (POC) chama o vou: caminho, contrato e configuração do cliente |
 | [observabilidade.md](observabilidade.md) | Métricas, alarmes, dashboards |
 | [runbook.md](runbook.md) | Rollback, versão ativa, lock órfão, realinhamento com o GitHub |
 | [adaptacoes-vou.md](adaptacoes-vou.md) | O que o vou precisa mudar (A1–A12) |
@@ -77,4 +78,4 @@ O diagrama detalhado, com contas, VPC e fluxos numerados, está em [diagramas/ar
 
 ## Questões em aberto
 
-Estão no [design da change](../../../openspec/changes/vou-aws-architecture/design.md#open-questions): IaC padrão (Terraform ou CDK), uso de EKS na empresa, região e residência de dados, conectividade dos consumidores, aprovação dupla para rollback, inputs com dados pessoais e retenção dos logs de decisão.
+Estão no [design da change](../../../openspec/changes/vou-aws-architecture/design.md#open-questions): IaC padrão (Terraform ou CDK), uso de EKS na empresa, região e residência de dados, conectividade de consumidores fora da VPC (a da POC está decidida no D13: API Java na mesma VPC, via ALB interno), aprovação dupla para rollback, inputs com dados pessoais e retenção dos logs de decisão.
