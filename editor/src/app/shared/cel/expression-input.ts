@@ -1,11 +1,11 @@
 import { Component, ElementRef, OnDestroy, afterNextRender, effect, inject, input, output, viewChild } from '@angular/core';
-import { autocompletion } from '@codemirror/autocomplete';
+import { autocompletion, completionStatus } from '@codemirror/autocomplete';
 import { Diagnostic as CmDiagnostic, linter, setDiagnostics } from '@codemirror/lint';
 import { EditorState, Prec } from '@codemirror/state';
 import { EditorView, keymap, placeholder as cmPlaceholder } from '@codemirror/view';
 import { AppState } from '../../core/app-state';
 import { Diagnostic } from '../../core/models';
-import { celCompletions, celHighlight, celLanguage } from './cel-language';
+import { celCompletions, celHighlight, celLanguage, targetCompletions } from './cel-language';
 
 /**
  * Editor de expressão de uma linha (CodeMirror 6) com destaque de sintaxe
@@ -16,12 +16,12 @@ import { celCompletions, celHighlight, celLanguage } from './cel-language';
   template: `<div #host class="host" [attr.data-testid]="testId()"></div>`,
   styles: `
     :host { display: block; min-width: 0; }
-    .host { border: 1px solid var(--vou-border); border-radius: 4px; background: #fff; }
-    .host.focused { border-color: #1a5fb4; }
+    .host { border: 1px solid var(--vou-line); border-radius: 6px; background: var(--vou-surface); }
+    .host.focused { border-color: var(--vou-accent); box-shadow: 0 0 0 3px var(--vou-accent-soft); }
     :host(.has-error) .host { border-color: var(--vou-error); background: var(--vou-error-bg); }
     :host(.has-warning) .host { border-color: var(--vou-warn); background: var(--vou-warn-bg); }
     :host(.bare) .host { border: 0; background: transparent; }
-    :host ::ng-deep .cm-editor { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+    :host ::ng-deep .cm-editor { font-family: var(--vou-mono); font-size: 13px; }
     :host ::ng-deep .cm-content { padding: 3px 4px; }
     :host ::ng-deep .cm-scroller { overflow: hidden; line-height: 1.4; }
   `,
@@ -36,8 +36,8 @@ export class ExpressionInput implements OnDestroy {
   readonly testId = input('expr');
   readonly diagnostics = input<Diagnostic[]>([]);
   readonly autofocus = input(false);
-  /** 'cell' = células de condição de tabela (sem autocomplete de nomes). */
-  readonly mode = input<'expr' | 'cell'>('expr');
+  /** 'cell' = células de condição de tabela (sem autocomplete de nomes); 'target' = alvo var./output. */
+  readonly mode = input<'expr' | 'cell' | 'target'>('expr');
 
   readonly valueChange = output<string>();
   readonly enter = output<void>();
@@ -86,19 +86,25 @@ export class ExpressionInput implements OnDestroy {
       state: EditorState.create({
         doc: this.value(),
         extensions: [
+          // antes do autocomplete: Enter/Tab/Esc são do editor, exceto com sugestões abertas
+          Prec.highest(
+            keymap.of([
+              { key: 'Enter', run: (v) => (completionStatus(v.state) === 'active' ? false : (this.enter.emit(), true)) },
+              {
+                key: 'Tab',
+                run: (v) => (completionStatus(v.state) === 'active' ? false : (this.tab.emit(false), true)),
+                shift: () => (this.tab.emit(true), true),
+              },
+              { key: 'Escape', run: (v) => (completionStatus(v.state) === 'active' ? false : (this.escape.emit(), true)) },
+            ]),
+          ),
           celLanguage,
           celHighlight,
           ...(this.mode() === 'expr' ? [autocompletion({ override: [celCompletions(contract)], icons: false })] : []),
+          ...(this.mode() === 'target' ? [autocompletion({ override: [targetCompletions(contract)], icons: false, activateOnTyping: true })] : []),
           linter(null),
           cmPlaceholder(this.placeholder()),
           EditorState.transactionFilter.of((tr) => (tr.newDoc.lines > 1 ? [] : tr)),
-          Prec.highest(
-            keymap.of([
-              { key: 'Enter', run: () => (this.enter.emit(), true) },
-              { key: 'Tab', run: () => (this.tab.emit(false), true), shift: () => (this.tab.emit(true), true) },
-              { key: 'Escape', run: () => (this.escape.emit(), true) },
-            ]),
-          ),
           EditorView.contentAttributes.of({ 'aria-label': this.testId() }),
           EditorView.updateListener.of((u) => {
             if (u.docChanged && !this.applying) this.valueChange.emit(u.state.doc.toString());

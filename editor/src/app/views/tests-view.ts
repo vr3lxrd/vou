@@ -1,27 +1,29 @@
+import { Icon } from '../shared/ui/icon';
 import { Component, computed, inject, signal } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { Scalar } from 'yaml';
 import { AppState } from '../core/app-state';
 import { Dialogs } from '../core/dialogs';
 import { scalarFromText } from '../core/doc-store';
-import { ContractField } from '../core/models';
+import { ContractField, TraceEntry } from '../core/models';
+import { stepText } from '../core/flow-ops';
 import { FormValues, InputForm } from '../shared/input-form';
+import { Button } from '../shared/ui/button';
 
 type CaseView = { name?: string; input?: Record<string, string | boolean>; expect?: { output?: Record<string, string | boolean>; error?: string } };
 
 @Component({
   selector: 'vou-tests-view',
-  imports: [InputForm],
+  imports: [InputForm, Icon, Button],
   template: `
-    <div class="bar row">
-      <button class="btn" (click)="state.newTests()" data-testid="tests-new">Novo arquivo de testes</button>
-      <button class="btn" (click)="state.openTests()" data-testid="tests-open">Abrir testes…</button>
-      @if (state.tests.loaded()) {
-        <button class="btn" (click)="state.saveTests()" data-testid="tests-save">Salvar testes{{ state.tests.dirty() ? ' •' : '' }}</button>
-        <button class="btn primary" (click)="run()" [disabled]="running() || state.errorCount() > 0" data-testid="run-tests">Rodar testes</button>
-        <span class="muted mono">{{ state.tests.fileName() }}</span>
-      }
-    </div>
+    @if (state.tests.loaded()) {
+      <div class="bar row">
+        <span class="mono fname">{{ state.tests.fileName() }}</span>
+        @if (state.tests.dirty()) { <span class="dirty" role="img" aria-label="testes com alterações não salvas" title="Alterações não salvas"></span> }
+        <span class="grow"></span>
+        <button vou-button icon="refresh" (click)="run()" [disabled]="running() || state.errorCount() > 0" data-testid="run-tests">Rodar testes</button>
+      </div>
+    }
 
     @if (state.testsMismatch(); as m) {
       <div class="alert" data-testid="tests-mismatch">
@@ -34,39 +36,47 @@ type CaseView = { name?: string; input?: Record<string, string | boolean>; expec
     }
 
     @if (!state.tests.loaded()) {
-      <p class="muted">Crie ou abra um arquivo de testes (<code>&lt;nome&gt;.tests.yaml|json</code>) para editar e rodar os casos.</p>
+      <div class="empty">
+        <p class="muted">Crie ou abra um arquivo de testes (<code>&lt;nome&gt;.tests.yaml|json</code>) para editar os casos. Eles rodam sozinhos a cada alteração.</p>
+        <div class="row">
+          <button vou-button variant="primary" icon="file_open" (click)="state.openTests()" data-testid="tests-open">Abrir testes…</button>
+          <button vou-button icon="playlist_add" (click)="state.newTests()" data-testid="tests-new">Novo arquivo de testes</button>
+        </div>
+      </div>
     } @else {
       @if (summary(); as s) {
-        <div class="summary" [class.bad]="s.failed > 0" data-testid="tests-summary">{{ s.passed }} passed, {{ s.failed }} failed</div>
+        <div class="summary" [class.bad]="s.failed > 0" data-testid="tests-summary" [attr.data-passed]="s.passed" [attr.data-failed]="s.failed">
+          <vou-icon [name]="s.failed > 0 ? 'cancel' : 'check_circle'" />{{ s.passed }} de {{ s.passed + s.failed }} passam
+        </div>
         @for (d of s.diagnostics; track $index) { <div class="err" data-testid="tests-diag">{{ d.file }}: {{ d.message }} <span class="muted mono">{{ d.path }}</span></div> }
       }
       <div class="wrap">
         <aside class="list" data-testid="cases-list">
-          <div class="row title"><b>Casos ({{ cases().length }})</b><span class="grow"></span><button class="btn small" (click)="addCase()" data-testid="add-case">+ caso</button></div>
+          <div class="row title"><b>Casos ({{ cases().length }})</b><span class="grow"></span><button vou-button size="small" variant="ghost" icon="add" (click)="addCase()" data-testid="add-case">Caso</button></div>
           @for (c of cases(); track $index; let i = $index) {
             <div class="item" [class.sel]="i === sel()" [class.fail]="status(c.name) === 'fail'" [class.pass]="status(c.name) === 'pass'" (click)="sel.set(i)" [attr.data-testid]="'case-' + i">
-              <span class="st">{{ status(c.name) === 'pass' ? '✓' : status(c.name) === 'fail' ? '✗' : '·' }}</span>
+              <span class="st"><vou-icon [name]="status(c.name) === 'pass' ? 'check_circle' : status(c.name) === 'fail' ? 'cancel' : 'radio_button_unchecked'" /><span class="sr-only">{{ status(c.name) === 'pass' ? 'aprovado' : status(c.name) === 'fail' ? 'reprovado' : 'não executado' }}</span></span>
               <span class="nm">{{ c.name }}</span>
               <span class="ops">
-                <button class="mini" (click)="dup(i); $event.stopPropagation()" title="Duplicar" [attr.data-testid]="'case-dup-' + i">⎘</button>
-                <button class="mini" (click)="remove(i); $event.stopPropagation()" title="Remover" [attr.data-testid]="'case-del-' + i">✕</button>
+                <button class="icon-btn" (click)="dup(i); $event.stopPropagation()" title="Duplicar" [attr.aria-label]="'Duplicar caso ' + c.name" [attr.data-testid]="'case-dup-' + i"><vou-icon name="content_copy" /></button>
+                <button class="icon-btn danger" (click)="remove(i); $event.stopPropagation()" title="Remover" [attr.aria-label]="'Remover caso ' + c.name" [attr.data-testid]="'case-del-' + i"><vou-icon name="delete" /></button>
               </span>
             </div>
           }
         </aside>
         <section class="editor">
           @if (current(); as c) {
-            <label class="nm2">name <input type="text" [value]="c.name ?? ''" (change)="setName($event)" [class.invalid]="nameBad()" data-testid="case-name" />
+            <label class="nm2" title="name">Nome <input type="text" [value]="c.name ?? ''" (change)="setName($event)" [class.invalid]="nameBad()" data-testid="case-name" />
               @if (nameBad()) { <span class="err">{{ nameBad() }}</span> }
             </label>
-            <vou-input-form [fields]="inputs()" [values]="inputValues()" title="Input" (changed)="setInput($event)" (replaceAll)="replaceInput($event)" />
+            <vou-input-form [fields]="inputs()" [values]="inputValues()" title="Entrada" (changed)="setInput($event)" (replaceAll)="replaceInput($event)" />
             <div class="exp">
               <div class="row"><b>Esperado</b>
-                <label><input type="radio" name="kind" [checked]="!c.expect?.error" (change)="setKind('output')" data-testid="expect-output-radio" /> output</label>
-                <label><input type="radio" name="kind" [checked]="!!c.expect?.error" (change)="setKind('error')" data-testid="expect-error-radio" /> erro</label>
+                <label title="expect.output"><input type="radio" name="kind" [checked]="!c.expect?.error" (change)="setKind('output')" data-testid="expect-output-radio" /> saídas</label>
+                <label title="expect.error"><input type="radio" name="kind" [checked]="!!c.expect?.error" (change)="setKind('error')" data-testid="expect-error-radio" /> erro</label>
               </div>
               @if (c.expect?.error) {
-                <select [value]="c.expect?.error" (change)="state.tests.setText(['cases', sel(), 'expect', 'error'], $any($event.target).value, true)" data-testid="expect-error">
+                <select aria-label="Erro esperado" [value]="c.expect?.error" (change)="state.tests.setText(['cases', sel(), 'expect', 'error'], $any($event.target).value, true)" data-testid="expect-error">
                   <option value="unresolved" [selected]="c.expect?.error === 'unresolved'">unresolved</option>
                   <option value="evaluation_error" [selected]="c.expect?.error === 'evaluation_error'">evaluation_error</option>
                 </select>
@@ -74,13 +84,13 @@ type CaseView = { name?: string; input?: Record<string, string | boolean>; expec
                 <table>
                   @for (o of outputs(); track o.name) {
                     <tr>
-                      <td><input type="checkbox" [checked]="has(c, o.name)" (change)="toggleOut(o, $any($event.target).checked)" [attr.data-testid]="'expect-use-' + o.name" /></td>
+                      <td><input type="checkbox" [checked]="has(c, o.name)" (change)="toggleOut(o, $any($event.target).checked)" [attr.aria-label]="'Conferir ' + o.name" [attr.data-testid]="'expect-use-' + o.name" /></td>
                       <td class="mono">{{ o.name }}</td>
                       <td>
                         @if (o.type === 'bool') {
-                          <input type="checkbox" [disabled]="!has(c, o.name)" [checked]="c.expect?.output?.[o.name] === true" (change)="setOut(o, $any($event.target).checked)" />
+                          <input type="checkbox" [disabled]="!has(c, o.name)" [checked]="c.expect?.output?.[o.name] === true" (change)="setOut(o, $any($event.target).checked)" [attr.aria-label]="'Valor esperado de ' + o.name" />
                         } @else {
-                          <input type="text" [disabled]="!has(c, o.name)" [value]="c.expect?.output?.[o.name] ?? ''" (input)="setOut(o, $any($event.target).value)" [attr.data-testid]="'expect-' + o.name" />
+                          <input type="text" [disabled]="!has(c, o.name)" [value]="c.expect?.output?.[o.name] ?? ''" (input)="setOut(o, $any($event.target).value)" [attr.aria-label]="'Valor esperado de ' + o.name" [attr.data-testid]="'expect-' + o.name" />
                         }
                       </td>
                     </tr>
@@ -93,9 +103,9 @@ type CaseView = { name?: string; input?: Record<string, string | boolean>; expec
                 <b>Reprovado</b>
                 <div>esperado: <code>{{ json(f.expected) }}</code></div>
                 <div>obtido: <code>{{ json(f.got) }}</code></div>
-                <div class="lbl">trace</div>
+                <div class="lbl">caminho percorrido (trace)</div>
                 @for (t of f.trace ?? []; track $index) {
-                  <div class="mono tr">{{ t.id }} · {{ t.type }} · {{ t.outcome }}{{ t.row !== undefined ? ' ' + t.row : '' }}</div>
+                  <div class="mono tr">{{ t.id }} · {{ step(t) }}</div>
                 }
               </div>
             }
@@ -107,9 +117,11 @@ type CaseView = { name?: string; input?: Record<string, string | boolean>; expec
     }
   `,
   styles: `
-    .bar { margin-bottom: 10px; } .grow { flex: 1; }
+    .bar { margin-bottom: 10px; } .grow { flex: 1; } .fname { font-size: 13px; }
+    .dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--vou-warning); }
+    .empty { padding: 24px 0; } .empty .row { margin-top: 12px; }
     .alert { background: var(--vou-warn-bg); border: 1px solid var(--vou-warn); border-radius: 6px; padding: 6px 10px; margin-bottom: 8px; }
-    .summary { font-weight: 700; padding: 4px 10px; border-radius: 6px; background: var(--vou-hit-bg); color: var(--vou-hit); display: inline-block; margin-bottom: 8px; }
+    .summary { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; padding: 4px 10px 4px 8px; border-radius: 999px; background: var(--vou-success-soft); color: var(--vou-success); margin-bottom: 10px; --vou-icon-size: 16px; }
     .summary.bad { background: var(--vou-error-bg); color: var(--vou-error); }
     .wrap { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 14px; align-items: start; }
     .list, .editor { background: var(--vou-panel); border: 1px solid var(--vou-border); border-radius: 6px; padding: 8px 10px; }
@@ -118,18 +130,18 @@ type CaseView = { name?: string; input?: Record<string, string | boolean>; expec
     .item.pass .st { color: var(--vou-hit); } .item.fail .st { color: var(--vou-error); font-weight: 700; }
     .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ops { display: none; } .item:hover .ops, .item.sel .ops { display: inline-flex; }
-    .mini { font-size: 11px; border: 0; background: transparent; cursor: pointer; }
+    .mini { font-size: 12px; border: 0; background: transparent; cursor: pointer; }
     .nm2 { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 12px; color: var(--vou-muted); } .nm2 input { flex: 1; }
     .exp { margin-top: 12px; } .exp label { font-size: 12px; margin-left: 10px; } .exp table td { padding: 2px 8px 2px 0; }
     .fail-detail { margin-top: 12px; background: var(--vou-error-bg); border: 1px solid var(--vou-error); border-radius: 6px; padding: 8px 10px; }
-    .lbl { font-size: 11px; color: var(--vou-muted); margin-top: 4px; } .tr { font-size: 12px; }
+    .lbl { font-size: 12px; color: var(--vou-muted); margin-top: 4px; } .tr { font-size: 12px; }
     .title { margin-bottom: 4px; }
   `,
 })
 export class TestsView {
   readonly state = inject(AppState);
   private readonly dialogs = new Dialogs(inject(MatDialog));
-  readonly sel = signal(0);
+  readonly sel = this.state.selectedCase;
   readonly running = signal(false);
 
   readonly cases = computed<CaseView[]>(() => ((this.state.tests.view()['cases'] as CaseView[]) ?? []).map((c) => c ?? {}));
@@ -138,10 +150,7 @@ export class TestsView {
   readonly outputs = computed<ContractField[]>(() => this.state.contract().filter((f) => f.ns === 'output'));
   readonly inputValues = computed<FormValues>(() => ({ ...(this.current()?.input ?? {}) }));
 
-  readonly summary = computed(() => {
-    const r = this.state.testRun();
-    return r && r.version === this.state.tests.version() ? r.result : null;
-  });
+  readonly summary = computed(() => this.state.testsResult());
 
   nameBad() {
     const name = this.current()?.name ?? '';
@@ -155,6 +164,11 @@ export class TestsView {
   failure(name?: string) {
     const c = this.summary()?.cases.find((x) => x.name === name);
     return c && !c.passed ? c : null;
+  }
+  step(t: TraceEntry) {
+    if (t.type === 'default') return 'padrão';
+    if (t.type === 'rounding') return `${t.before} → ${t.after}`;
+    return stepText(t);
   }
   json(v: unknown) {
     return JSON.stringify(v);

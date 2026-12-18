@@ -1,5 +1,6 @@
 import { Component, computed, input, output, signal } from '@angular/core';
 import { ContractField } from '../core/models';
+import { Segmented } from './ui/segmented';
 
 export type FormValues = Record<string, string | boolean | undefined>;
 
@@ -27,11 +28,13 @@ export function inputJson(fields: ContractField[], values: FormValues): string {
  */
 @Component({
   selector: 'vou-input-form',
+  imports: [Segmented],
+  host: { '[class.stack]': "layout() === 'stack'" },
     template: `
     <div class="head row">
-      <strong>{{ title() }}</strong>
+      <strong class="ttl">{{ title() }}</strong>
       <span class="grow"></span>
-      <button class="btn small" (click)="toggleJson()" data-testid="toggle-json">{{ jsonMode() ? 'Formulário' : 'JSON' }}</button>
+      <button class="btn small" (click)="toggleJson()" [attr.aria-pressed]="jsonMode()" data-testid="toggle-json">{{ jsonMode() ? 'Formulário' : 'JSON' }}</button>
     </div>
     @if (jsonMode()) {
       <textarea class="json mono" rows="6" [value]="jsonText()" (input)="onJson($any($event.target).value)" data-testid="input-json"></textarea>
@@ -46,16 +49,22 @@ export function inputJson(fields: ContractField[], values: FormValues): string {
                 <input type="checkbox" [checked]="values()[f.name] === true" (change)="set(f.name, $any($event.target).checked)" [attr.data-testid]="prefix() + f.name" />
               }
               @case ('enum') {
+                @if (segmented() && (f.values?.length ?? 0) <= 4 && (f.values?.length ?? 0) > 1) {
+                  <vou-segmented [options]="seg(f)" [value]="$any(values()[f.name])" [label]="f.name" (valueChange)="set(f.name, $event)"
+                    [testId]="prefix() + f.name" [attr.data-testid]="prefix() + f.name" />
+                } @else {
                 <select (change)="set(f.name, $any($event.target).value)" [attr.data-testid]="prefix() + f.name">
                   <option value="" [selected]="!values()[f.name]">—</option>
                   @for (v of f.values ?? []; track v) { <option [value]="v" [selected]="values()[f.name] === v">{{ v }}</option> }
                 </select>
+                }
               }
               @default {
                 <input type="text" [value]="values()[f.name] ?? ''" (input)="set(f.name, $any($event.target).value)"
-                  [class.invalid]="invalid(f)" [attr.inputmode]="f.type === 'string' ? 'text' : 'decimal'" [attr.data-testid]="prefix() + f.name" />
+                  [class.invalid]="invalid(f) || !!errors()[f.name]" [attr.inputmode]="f.type === 'string' ? 'text' : 'decimal'" [attr.data-testid]="prefix() + f.name" />
               }
             }
+            @if (errors()[f.name]; as m) { <small class="err" [attr.data-testid]="prefix() + f.name + '-error'">{{ m }}</small> }
           </label>
         }
       </div>
@@ -66,9 +75,13 @@ export function inputJson(fields: ContractField[], values: FormValues): string {
     .head { margin-bottom: 6px; }
     .grow { flex: 1; }
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 12px; }
+    :host(.stack) .grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    :host(.stack) .ttl { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--vou-text-faint); }
+    :host(.stack) vou-segmented { width: 100%; }
+    small.err { font-size: 12px; }
     label { display: flex; flex-direction: column; gap: 2px; }
     .lbl { font-size: 12px; color: var(--vou-muted); }
-    .t { font-size: 11px; }
+    .t { font-size: 12px; }
     textarea.json { width: 100%; }
     input[type=text], select { width: 100%; }
   `,
@@ -79,6 +92,16 @@ export class InputForm {
   readonly title = input('Input');
   /** prefixo dos data-testid dos campos (distingue simulador e casos de teste). */
   readonly prefix = input('in-');
+  /** Mensagens por campo (violações devolvidas pelo motor). */
+  readonly errors = input<Record<string, string>>({});
+  /** grid (várias colunas) ou stack (uma coluna, para o inspector). */
+  readonly layout = input<'grid' | 'stack'>('grid');
+  /** Enum de até 4 valores vira controle segmentado. */
+  readonly segmented = input(false);
+
+  seg(f: ContractField) {
+    return (f.values ?? []).map((v) => ({ value: v, label: v }));
+  }
   readonly changed = output<{ name: string; value: string | boolean | undefined }>();
   readonly replaceAll = output<FormValues>();
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { example, fixture, openFile, ready, save, settled, useFallbackFiles } from './helpers';
+import { example, expectErrors, fixture, openFile, ready, save, settled, useFallbackFiles } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await useFallbackFiles(page);
@@ -17,7 +17,7 @@ test('criar → editar → salvar (JSON)', async ({ page }) => {
 
   await expect(page.getByTestId('file-name')).toContainText('policy.json');
   await settled(page);
-  await expect(page.getByTestId('error-count')).toHaveText('0');
+  await expectErrors(page, 0);
   await page.screenshot({ path: 'test-results/nova.png', fullPage: true });
 
   // edita a expressão do nó e o valor do metadado
@@ -27,7 +27,7 @@ test('criar → editar → salvar (JSON)', async ({ page }) => {
   await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.type('input.valor * 2');
   await settled(page);
-  await expect(page.getByTestId('error-count')).toHaveText('0');
+  await expectErrors(page, 0);
   await expect(page.getByTestId('dirty-indicator')).toBeVisible();
 
   const saved = await save(page);
@@ -41,7 +41,7 @@ test('abrir YAML com comentários → editar célula → salvar preserva coment�
   await openFile(page, 'welcome-open', fixture('policy-comments.yaml'));
   await expect(page.getByTestId('file-name')).toContainText('policy-comments.yaml');
   await settled(page);
-  await expect(page.getByTestId('error-count')).toHaveText('0');
+  await expectErrors(page, 0);
 
   await page.getByTestId('node-1').click();
   await expect(page.getByTestId('grid')).toBeVisible();

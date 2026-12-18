@@ -1,83 +1,107 @@
+import { Icon } from '../shared/ui/icon';
 import { Component, effect, inject } from '@angular/core';
 import { AppState } from '../core/app-state';
+import { MetaView } from './meta-view';
+import { Button } from '../shared/ui/button';
 import { viewText } from '../core/doc-store';
 import { FIELD_TYPES, Ns, ROUNDING_MODES } from '../core/models';
 
 type Section = 'inputs' | 'vars' | 'outputs';
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const TYPE_LABEL: Record<string, string> = { int: 'inteiro', decimal: 'decimal', string: 'texto', bool: 'booleano', enum: 'lista (enum)' };
 
 @Component({
   selector: 'vou-contracts-view',
+  imports: [Icon, MetaView, Button],
   template: `
+    <vou-meta-view />
     @for (sec of sections; track sec.key) {
-      <section class="card" [attr.data-testid]="'contract-' + sec.key">
-        <div class="row head">
-          <h3>{{ sec.title }}</h3>
-          <button class="btn small" (click)="add(sec.key)" [attr.data-testid]="'add-' + sec.key">+ {{ sec.single }}</button>
+      <section class="card" [attr.data-testid]="'contract-' + sec.key" [attr.aria-labelledby]="'h-' + sec.key">
+        <div class="head">
+          <h3 [id]="'h-' + sec.key">{{ sec.title }} <span class="key mono">{{ sec.key }}</span></h3>
+          <span class="desc">{{ sec.desc }}</span>
+          <span class="grow"></span>
+          <button vou-button size="small" variant="ghost" icon="add" (click)="add(sec.key)" [attr.data-testid]="'add-' + sec.key">{{ sec.single }}</button>
         </div>
-        @if (names(sec.key).length === 0) { <p class="muted">Nenhum item.</p> }
+        @if (names(sec.key).length === 0) { <p class="muted empty">Nenhum campo.</p> }
         @else {
-          <table>
-            <thead>
-              <tr>
-                <th>nome</th><th>tipo</th>
-                @if (sec.key === 'inputs') { <th>obrig.</th><th>min</th><th>max</th> }
-                <th>values (enum)</th><th>default</th>
-                @if (sec.key === 'outputs') { <th>scale</th><th>rounding</th> }
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (name of names(sec.key); track name) {
-                @let f = field(sec.key, name);
-                <tr [id]="'contract-' + sec.key + '-' + name" [class.rowbad]="bad(sec.key + '.' + name)">
-                  <td>
-                    <input type="text" [value]="name" (change)="rename(sec.key, name, $event)" [attr.data-testid]="'name-' + sec.key + '-' + name" />
-                  </td>
-                  <td>
-                    <select (change)="setType(sec.key, name, $any($event.target).value)" [attr.data-testid]="'type-' + sec.key + '-' + name">
-                      @for (t of types; track t) { <option [value]="t" [selected]="f['type'] === t">{{ t }}</option> }
-                    </select>
-                  </td>
+          <ul class="fields">
+            @for (name of names(sec.key); track name) {
+              @let f = field(sec.key, name);
+              @let t = f['type'];
+              <li class="f" [id]="'contract-' + sec.key + '-' + name" [class.rowbad]="bad(sec.key + '.' + name)">
+                <div class="line">
+                  <input type="text" class="nm mono" [value]="name" (change)="rename(sec.key, name, $event)" [attr.aria-label]="'Nome do campo ' + name" spellcheck="false" [attr.data-testid]="'name-' + sec.key + '-' + name" />
+                  <select class="ty" (change)="setType(sec.key, name, $any($event.target).value)" [attr.aria-label]="'Tipo de ' + name" [attr.data-testid]="'type-' + sec.key + '-' + name">
+                    @for (ty of types; track ty) { <option [value]="ty" [selected]="t === ty">{{ typeLabel(ty) }}</option> }
+                  </select>
                   @if (sec.key === 'inputs') {
-                    <td><input type="checkbox" [checked]="f['required'] !== false" (change)="setRequired(name, $any($event.target).checked)" [attr.data-testid]="'required-' + name" /></td>
-                    <td><input type="text" class="num" [disabled]="!numeric(f)" [value]="f['min'] ?? ''" (input)="setAttr(sec.key, name, 'min', $any($event.target).value)" [class.invalid]="bad(sec.key + '.' + name + '.min')" [attr.data-testid]="'min-' + name" /></td>
-                    <td><input type="text" class="num" [disabled]="!numeric(f)" [value]="f['max'] ?? ''" (input)="setAttr(sec.key, name, 'max', $any($event.target).value)" [attr.data-testid]="'max-' + name" /></td>
+                    <label class="chk" title="required"><input type="checkbox" [checked]="f['required'] !== false" (change)="setRequired(name, $any($event.target).checked)" [attr.data-testid]="'required-' + name" /> obrigatório</label>
                   }
-                  <td><input type="text" [disabled]="f['type'] !== 'enum'" [value]="valuesText(f)" (change)="setValues(sec.key, name, $any($event.target).value)" placeholder="a, b, c" [class.invalid]="bad(sec.key + '.' + name + '.values')" [attr.data-testid]="'values-' + sec.key + '-' + name" /></td>
-                  <td><input type="text" class="num" [value]="text(f['default'])" (input)="setDefault(sec.key, name, $any($event.target).value)" [class.invalid]="bad(sec.key + '.' + name + '.default')" [attr.data-testid]="'default-' + sec.key + '-' + name" /></td>
-                  @if (sec.key === 'outputs') {
-                    <td><input type="text" class="num" [disabled]="f['type'] !== 'decimal'" [value]="f['scale'] ?? ''" (input)="setAttr(sec.key, name, 'scale', $any($event.target).value)" [class.invalid]="bad(sec.key + '.' + name + '.scale')" [attr.data-testid]="'scale-' + name" /></td>
-                    <td>
-                      <select [disabled]="f['type'] !== 'decimal'" (change)="setAttr(sec.key, name, 'rounding', $any($event.target).value, true)" [attr.data-testid]="'rounding-' + name">
-                        <option value="" [selected]="!f['rounding']">(política)</option>
+                  <span class="grow"></span>
+                  <button class="icon-btn danger" (click)="remove(sec.key, name)" title="Remover" [attr.aria-label]="'Remover ' + name" [attr.data-testid]="'remove-' + sec.key + '-' + name"><vou-icon name="delete" /></button>
+                </div>
+                <div class="opts">
+                  @if (t === 'enum') {
+                    <label class="o wide" title="values">Valores
+                      <input type="text" [value]="valuesText(f)" (change)="setValues(sec.key, name, $any($event.target).value)" placeholder="a, b, c" [class.invalid]="bad(sec.key + '.' + name + '.values')" [attr.data-testid]="'values-' + sec.key + '-' + name" />
+                    </label>
+                  }
+                  @if (sec.key === 'inputs' && (t === 'int' || t === 'decimal')) {
+                    <label class="o" title="min">Mínimo
+                      <input type="text" class="num" [value]="f['min'] ?? ''" (input)="setAttr(sec.key, name, 'min', $any($event.target).value)" [class.invalid]="bad(sec.key + '.' + name + '.min')" [attr.data-testid]="'min-' + name" />
+                    </label>
+                    <label class="o" title="max">Máximo
+                      <input type="text" class="num" [value]="f['max'] ?? ''" (input)="setAttr(sec.key, name, 'max', $any($event.target).value)" [attr.data-testid]="'max-' + name" />
+                    </label>
+                  }
+                  <label class="o" title="default">Padrão
+                    <input type="text" class="num" [value]="text(f['default'])" (input)="setDefault(sec.key, name, $any($event.target).value)" [class.invalid]="bad(sec.key + '.' + name + '.default')" [attr.data-testid]="'default-' + sec.key + '-' + name" />
+                  </label>
+                  @if (sec.key === 'outputs' && t === 'decimal') {
+                    <label class="o" title="scale">Casas decimais
+                      <input type="text" class="num" [value]="f['scale'] ?? ''" (input)="setAttr(sec.key, name, 'scale', $any($event.target).value)" [class.invalid]="bad(sec.key + '.' + name + '.scale')" [attr.data-testid]="'scale-' + name" />
+                    </label>
+                    <label class="o" title="rounding">Arredondamento
+                      <select (change)="setAttr(sec.key, name, 'rounding', $any($event.target).value, true)" [attr.data-testid]="'rounding-' + name">
+                        <option value="" [selected]="!f['rounding']">o da política</option>
                         @for (m of modes; track m) { <option [value]="m" [selected]="f['rounding'] === m">{{ m }}</option> }
                       </select>
-                    </td>
+                    </label>
                   }
-                  <td><button class="btn small" (click)="remove(sec.key, name)" title="Remover" [attr.data-testid]="'remove-' + sec.key + '-' + name">✕</button></td>
-                </tr>
+                </div>
                 @if (rowMsgs(sec.key, name); as msgs) {
-                  @if (msgs.length) { <tr class="msgrow"><td [attr.colspan]="11"><span class="err">{{ msgs.join(' · ') }}</span></td></tr> }
+                  @if (msgs.length) { <div class="msg err">{{ msgs.join(' · ') }}</div> }
                 }
-              }
-            </tbody>
-          </table>
+              </li>
+            }
+          </ul>
         }
       </section>
     }
   `,
   styles: `
-    .card { background: var(--vou-panel); border: 1px solid var(--vou-border); border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; overflow-x: auto; }
-    h3 { margin: 0; }
-    .head { justify-content: space-between; margin-bottom: 6px; }
-    table { border-collapse: collapse; width: 100%; }
-    th { text-align: left; font-size: 11px; color: var(--vou-muted); font-weight: 500; padding: 2px 4px; }
-    td { padding: 2px 4px; vertical-align: top; }
-    td input[type=text] { width: 100%; min-width: 70px; }
-    td input.num { min-width: 56px; }
-    .rowbad td { background: var(--vou-error-bg); }
-    .msgrow td { padding: 0 6px 4px; font-size: 12px; }
+    :host { display: block; max-width: 980px; }
+    .card { background: var(--vou-surface); border: 1px solid var(--vou-line); border-radius: var(--vou-radius-lg); margin-bottom: 14px; }
+    .head { display: flex; align-items: baseline; gap: 10px; padding: 10px 12px 8px 16px; border-bottom: 1px solid var(--vou-line-faint); }
+    h3 { margin: 0; font-size: 14px; font-weight: 600; }
+    .key { font-size: 12px; font-weight: 400; color: var(--vou-text-faint); margin-left: 4px; }
+    .desc { font-size: 12px; color: var(--vou-text); }
+    .grow { flex: 1; }
+    .empty { margin: 0; padding: 10px 16px; font-size: 13px; }
+    .fields { list-style: none; margin: 0; padding: 0; }
+    .f { padding: 10px 12px 10px 16px; }
+    .f + .f { border-top: 1px solid var(--vou-line-faint); }
+    .f.rowbad { background: color-mix(in srgb, var(--vou-danger-soft) 60%, transparent); }
+    .line { display: flex; align-items: center; gap: 8px; }
+    .nm { width: 200px; font-weight: 600; }
+    .ty { width: 120px; }
+    .chk { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--vou-text); }
+    .opts { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 8px; }
+    .o { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--vou-text); }
+    .o input.num { width: 120px; }
+    .o.wide input { width: 260px; }
+    .msg { font-size: 12px; margin-top: 6px; }
   `,
 })
 export class ContractsView {
@@ -85,11 +109,15 @@ export class ContractsView {
   readonly types = FIELD_TYPES;
   readonly modes = ROUNDING_MODES;
   readonly text = viewText;
-  readonly sections: { key: Section; ns: Ns; title: string; single: string }[] = [
-    { key: 'inputs', ns: 'input', title: 'Inputs', single: 'input' },
-    { key: 'vars', ns: 'var', title: 'Vars (intermediárias)', single: 'var' },
-    { key: 'outputs', ns: 'output', title: 'Outputs', single: 'output' },
+  readonly sections: { key: Section; ns: Ns; title: string; single: string; desc: string }[] = [
+    { key: 'inputs', ns: 'input', title: 'Entradas', single: 'Entrada', desc: 'o que quem chama a política envia' },
+    { key: 'vars', ns: 'var', title: 'Variáveis', single: 'Variável', desc: 'valores intermediários do flow' },
+    { key: 'outputs', ns: 'output', title: 'Saídas', single: 'Saída', desc: 'a decisão devolvida' },
   ];
+
+  typeLabel(t: string) {
+    return TYPE_LABEL[t] ?? t;
+  }
 
   constructor() {
     // foco pedido pelo painel de validação: rola até a linha do campo

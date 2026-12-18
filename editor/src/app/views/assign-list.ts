@@ -1,3 +1,5 @@
+import { Icon } from '../shared/ui/icon';
+import { Button } from '../shared/ui/button';
 import { Component, computed, inject, input } from '@angular/core';
 import { AppState } from '../core/app-state';
 import { Path, viewText } from '../core/doc-store';
@@ -7,29 +9,30 @@ import { ExpressionInput } from '../shared/cel/expression-input';
 /** Lista de atribuições `alvo → expressão` (then / else / set). */
 @Component({
   selector: 'vou-assign-list',
-  imports: [ExpressionInput],
+  imports: [ExpressionInput, Icon, Button],
   template: `
     @for (t of targets(); track t) {
       <div class="a" [attr.data-testid]="'assign-' + t">
-        <select [attr.data-testid]="'target-' + t" (change)="retarget(t, $any($event.target).value)" [class.invalid]="bad(t)">
+        <select [attr.data-testid]="'target-' + t" [attr.aria-label]="'Alvo da atribuição ' + t" (change)="retarget(t, $any($event.target).value)" [class.invalid]="bad(t)">
           @for (o of options(t); track o) { <option [value]="o" [selected]="o === t">{{ o }}</option> }
         </select>
         <span class="eq">=</span>
         <vou-expr [value]="text(data()[t])" (valueChange)="state.policy.setText(path().concat([t]), $event)"
           [diagnostics]="diags(t)" [testId]="'expr-' + t" placeholder="expressão" />
-        <button class="btn small" (click)="remove(t)" title="Remover atribuição" [attr.data-testid]="'remove-assign-' + t">✕</button>
+        <button class="icon-btn danger" (click)="remove(t)" title="Remover atribuição" [attr.aria-label]="'Remover atribuição de ' + t" [attr.data-testid]="'remove-assign-' + t"><vou-icon name="close" /></button>
       </div>
       @for (d of diags(t); track d.message) {
         <div class="msg" [class.err]="d.severity === 'error'" [class.warn]="d.severity === 'warning'">{{ d.message }}</div>
       }
     }
-    <button class="btn small" (click)="add()" [attr.data-testid]="'add-assign-' + label()">+ atribuição</button>
+    <button vou-button size="small" variant="ghost" icon="add" (click)="add()" [attr.data-testid]="'add-assign-' + label()">Atribuição</button>
   `,
   styles: `
     :host { display: block; }
-    .a { display: grid; grid-template-columns: 190px 14px 1fr 28px; gap: 6px; align-items: start; margin-bottom: 4px; }
-    .eq { text-align: center; color: var(--vou-muted); padding-top: 4px; }
-    .msg { font-size: 12px; margin: -2px 0 4px 210px; }
+    .a { display: grid; grid-template-columns: minmax(150px, 220px) 14px minmax(0, 1fr) 28px; gap: 6px; align-items: center; margin-bottom: 6px; }
+    .eq { text-align: center; color: var(--vou-text-faint); }
+    .msg { font-size: 12px; margin: -2px 0 6px 0; padding-left: calc(min(220px, 30%) + 26px); }
+    select { font-family: var(--vou-mono); font-size: 13px; }
   `,
 })
 export class AssignList {

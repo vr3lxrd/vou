@@ -2,16 +2,52 @@ import { Injectable, computed, effect, inject, signal, untracked } from '@angula
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Dialogs } from './dialogs';
-import { DocParseError, DocStore, Format, Path } from './doc-store';
+import { Scalar } from 'yaml';
+import { DocParseError, DocStore, Format, Path, scalarFromText } from './doc-store';
 import { FileFormatError, FileService, FileSystemFileHandleLike, OpenedFile } from './file.service';
-import { ContractField, DecideResult, Diagnostic, FieldType, Ns, TestsResult, TraceEntry } from './models';
+import { CaseResult, ContractField, DecideResult, Diagnostic, FieldType, Ns, TestsResult, TraceEntry } from './models';
 import { parsePath } from './path';
 import { EngineTimeoutError, VouEngine } from './vou-engine';
 import { renameRef } from '../shared/cel/tokenizer';
+import { FormValues, inputJson } from '../shared/input-form';
 
-export type Section = 'meta' | 'contracts' | 'flow' | 'tests' | 'source' | 'syntax';
+export type Section = 'contracts' | 'flow' | 'tests' | 'source' | 'syntax';
+
+const INSPECTOR_KEY = 'vou.inspectorOpen';
 
 export const CHECK_DEBOUNCE_MS = 300;
+
+export type TestsStatus = { kind: 'none' } | { kind: 'blocked' } | { kind: 'running' } | { kind: 'done'; passed: number; total: number };
+
+/** Um caso de teste visto a partir de um nó do flow. */
+export interface NodeCase {
+  name: string;
+  passed: boolean;
+  /** Linha casada (0-based), em decision tables. */
+  row?: number;
+  /** Outputs divergentes, nos casos reprovados. */
+  diffs: { key: string; expected: string; got: string }[];
+}
+
+function normDecimal(v: string): string {
+  return /^-?\d+\.\d+$/.test(v) ? v.replace(/0+$/, '').replace(/\.$/, '') : v;
+}
+
+/** Outputs esperados que o caso reprovado não obteve como esperado. */
+export function caseDiffs(c: CaseResult): NodeCase['diffs'] {
+  const exp = c.expected.output ?? {};
+  const got = c.got.output ?? {};
+  const show = (v: unknown) => (v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v));
+  const out: NodeCase['diffs'] = [];
+  for (const k of Object.keys(exp)) {
+    const e = show(exp[k]);
+    const g = show(got[k]);
+    // 0.1200 e 0.12 são iguais: compara decimais sem zeros à direita
+    if (normDecimal(e) !== normDecimal(g)) out.push({ key: k, expected: e, got: g });
+  }
+  if (!out.length && c.expected.error !== undefined) out.push({ key: 'erro', expected: c.expected.error, got: c.got.error?.code ?? show(got) });
+  return out;
+}
 
 /** Texto de uma política nova mínima: passa no `check` sem erros. */
 export function newPolicyText(product: string, version: string, format: Format): string {
@@ -56,7 +92,14 @@ export class AppState {
   /** Pedido de foco (caminho no documento); `n` força reação a pedidos repetidos. */
   readonly focus = signal<{ path: Path; n: number } | null>(null);
   private focusSeq = 0;
-  readonly bottomTab = signal<'validation' | 'simulator'>('validation');
+  /** Caso selecionado na seção Testes. */
+  readonly selectedCase = signal(0);
+
+  // --- painéis ---------------------------------------------------------------
+  /** Inspector de simulação aberto (lembrado entre sessões). */
+  readonly inspectorOpen = signal(localStorage.getItem(INSPECTOR_KEY) !== 'false');
+  /** Painel de problemas (recolhível; fechado por padrão). */
+  readonly problemsOpen = signal(false);
 
   // --- validação ao vivo ---------------------------------------------------
   readonly diagnostics = signal<Diagnostic[]>([]);
@@ -97,14 +140,62 @@ export class AppState {
     return out;
   });
 
-  // --- simulação -----------------------------------------------------------
-  readonly sim = signal<{ result: DecideResult; version: number; input: string } | null>(null);
-  /** Trace destacado: some quando o documento muda depois da simulação. */
-  readonly highlight = computed<TraceEntry[] | null>(() => {
-    const s = this.sim();
-    return s && s.version === this.policy.version() && s.result.trace ? s.result.trace : null;
+  // --- simulação ao vivo ---------------------------------------------------
+  /** Valores do formulário de simulação (texto exato; mantidos entre seções). */
+  readonly simInput = signal<FormValues>({});
+  /** Resultado da última simulação válida para o documento e o input atuais. */
+  readonly simResult = signal<DecideResult | null>(null);
+  readonly simRunning = signal(false);
+  private simSeq = 0;
+  private simTimer?: ReturnType<typeof setTimeout>;
+  /** Inputs obrigatórios ainda sem valor: enquanto houver, `decide` não roda. */
+  readonly simMissing = computed(() => {
+    const v = this.simInput();
+    return this.contract()
+      .filter((f) => f.ns === 'input' && f.required && f.default === undefined)
+      .filter((f) => v[f.name] === undefined || v[f.name] === '')
+      .map((f) => f.name);
   });
-  readonly testRun = signal<{ result: TestsResult; version: number } | null>(null);
+  /** Violações de input da última simulação, por campo. */
+  readonly simViolations = computed<Record<string, string>>(() => {
+    const out: Record<string, string> = {};
+    for (const x of this.simResult()?.error?.violations ?? []) out[x.field] = x.message;
+    return out;
+  });
+  /** Caminho destacado no editor: recalculado a cada simulação; vazio com erros de check. */
+  readonly highlight = computed<TraceEntry[] | null>(() => {
+    if (this.errorCount() > 0) return null;
+    return this.simResult()?.trace ?? null;
+  });
+
+  // --- testes ao vivo --------------------------------------------------------
+  /** Resultado do último `runTests` válido para a política e os testes atuais. */
+  readonly testsResult = signal<TestsResult | null>(null);
+  readonly testsRunning = signal(false);
+  private testsSeq = 0;
+  private testsTimer?: ReturnType<typeof setTimeout>;
+  /** Estado mostrado no badge de testes. */
+  readonly testsStatus = computed<TestsStatus>(() => {
+    if (!this.tests.loaded()) return { kind: 'none' };
+    if (this.errorCount() > 0) return { kind: 'blocked' };
+    const r = this.testsResult();
+    if (!r) return { kind: 'running' };
+    return { kind: 'done', passed: r.passed, total: r.passed + r.failed };
+  });
+  /** Casos de teste que passaram por cada nó (trace com outcome diferente de skipped). */
+  readonly casesByNode = computed(() => {
+    const m = new Map<string, NodeCase[]>();
+    for (const c of this.testsResult()?.cases ?? []) {
+      for (const t of c.trace ?? []) {
+        if (t.type === 'default' || t.type === 'rounding' || t.outcome === 'skipped') continue;
+        const l = m.get(t.id) ?? [];
+        if (l.some((x) => x.name === c.name)) continue;
+        l.push({ name: c.name, passed: c.passed, row: t.type === 'decision_table' && t.outcome !== 'no_match' ? t.row : undefined, diffs: c.passed ? [] : caseDiffs(c) });
+        m.set(t.id, l);
+      }
+    }
+    return m;
+  });
 
   // --- testes: vínculo com a política -------------------------------------
   readonly testsMismatch = computed(() => {
@@ -122,6 +213,18 @@ export class AppState {
       const text = this.policy.text();
       const fmt = this.policy.format();
       untracked(() => this.scheduleCheck(text, fmt));
+    });
+    effect(() => localStorage.setItem(INSPECTOR_KEY, String(this.inspectorOpen())));
+    // arquivo de testes mudou: roda os testes de novo
+    effect(() => {
+      if (!this.tests.loaded()) return;
+      this.tests.text();
+      untracked(() => this.scheduleTests());
+    });
+    // input da simulação mudou: roda de novo (o check da política já está em dia)
+    effect(() => {
+      this.simInput();
+      untracked(() => this.scheduleSim());
     });
     window.addEventListener('beforeunload', (e) => {
       if (this.policy.dirty() || this.tests.dirty()) {
@@ -142,6 +245,7 @@ export class AppState {
         if (seq !== this.checkSeq) return;
         this.diagnostics.set(ds);
         this.engineError.set('');
+        void this.runSim().then(() => this.runTestsLive());
       } catch (e) {
         if (seq !== this.checkSeq) return;
         this.engineError.set(e instanceof EngineTimeoutError ? e.message : 'Falha no motor: ' + (e as Error).message);
@@ -175,10 +279,9 @@ export class AppState {
     if (head === 'flow' && typeof path[1] === 'number') {
       this.section.set('flow');
       this.selectedNode.set(path[1]);
-    } else if (head === 'inputs' || head === 'vars' || head === 'outputs') {
-      this.section.set('contracts');
     } else {
-      this.section.set('meta');
+      // inputs, vars, outputs e metadados ficam todos na seção Contrato
+      this.section.set('contracts');
     }
     this.requestFocus(path);
   }
@@ -218,8 +321,11 @@ export class AppState {
 
   private afterPolicyLoaded() {
     this.diagnostics.set([]);
-    this.sim.set(null);
-    this.testRun.set(null);
+    this.simSeq++;
+    this.simInput.set({});
+    this.simResult.set(null);
+    this.testsSeq++;
+    this.testsResult.set(null);
     this.selectedNode.set(0);
     this.section.set('flow');
   }
@@ -298,7 +404,8 @@ export class AppState {
     if (this.tests.dirty() && !(await this.dialogs.confirm({ title: 'Descartar testes?', message: 'O arquivo de testes atual tem alterações não salvas.', ok: 'Descartar' }))) return;
     if (this.loadInto(this.tests, f)) {
       this.testsHandle = f.handle;
-      this.testRun.set(null);
+      this.testsResult.set(null);
+      this.selectedCase.set(0);
       this.section.set('tests');
     }
   }
@@ -333,27 +440,143 @@ export class AppState {
   }
 
   // --- simulação / testes ------------------------------------------------------
-  async simulate(input: string): Promise<DecideResult | null> {
+  private scheduleSim() {
+    clearTimeout(this.simTimer);
+    if (!this.policy.loaded()) return;
+    this.simTimer = setTimeout(() => {
+      // com o check pendente, a cadeia do check chama runSim ao terminar
+      if (!this.checking()) void this.runSim();
+    }, CHECK_DEBOUNCE_MS);
+  }
+
+  /**
+   * Executa `decide` com a política e o input atuais. Respostas de execuções
+   * antigas são descartadas (`simSeq`). Não roda com erros de check nem com
+   * inputs obrigatórios faltando.
+   */
+  async runSim(): Promise<DecideResult | null> {
+    const seq = ++this.simSeq;
+    if (!this.policy.loaded() || this.errorCount() > 0 || this.simMissing().length > 0) {
+      if (this.simMissing().length > 0) this.simResult.set(null);
+      this.simRunning.set(false);
+      return null;
+    }
+    this.simRunning.set(true);
     try {
+      const input = inputJson(this.contract().filter((f) => f.ns === 'input'), this.simInput());
       const r = await this.engine.decide(this.policy.text(), this.policy.format(), input);
-      this.sim.set({ result: r, version: this.policy.version(), input });
+      if (seq !== this.simSeq) return null;
+      this.simResult.set(r);
       if (r.diagnostics?.length) this.diagnostics.set(r.diagnostics);
       return r;
     } catch (e) {
-      this.engineError.set(e instanceof EngineTimeoutError ? e.message : 'Falha no motor: ' + (e as Error).message);
+      if (seq === this.simSeq) this.engineError.set(e instanceof EngineTimeoutError ? e.message : 'Falha no motor: ' + (e as Error).message);
       return null;
+    } finally {
+      if (seq === this.simSeq) this.simRunning.set(false);
     }
   }
 
-  async runTests(): Promise<TestsResult | null> {
-    try {
-      const r = await this.engine.runTests(this.policy.text(), this.policy.format(), this.tests.text(), this.tests.format());
-      this.testRun.set({ result: r, version: this.tests.version() });
-      return r;
-    } catch (e) {
-      this.engineError.set(e instanceof EngineTimeoutError ? e.message : 'Falha no motor: ' + (e as Error).message);
+  /** "Simular agora": valida sem debounce e simula. */
+  async simulateNow(): Promise<DecideResult | null> {
+    clearTimeout(this.simTimer);
+    await this.checkNow();
+    return this.runSim();
+  }
+
+  private scheduleTests() {
+    clearTimeout(this.testsTimer);
+    this.testsTimer = setTimeout(() => {
+      if (!this.checking()) void this.runTestsLive();
+    }, CHECK_DEBOUNCE_MS);
+  }
+
+  /**
+   * Executa `runTests` com a política e os testes atuais. Não roda sem arquivo
+   * de testes nem com erros de check; respostas antigas são descartadas.
+   */
+  async runTestsLive(): Promise<TestsResult | null> {
+    const seq = ++this.testsSeq;
+    if (!this.policy.loaded() || !this.tests.loaded() || this.errorCount() > 0) {
+      this.testsRunning.set(false);
       return null;
     }
+    this.testsRunning.set(true);
+    try {
+      const r = await this.engine.runTests(this.policy.text(), this.policy.format(), this.tests.text(), this.tests.format());
+      if (seq !== this.testsSeq) return null;
+      this.testsResult.set(r);
+      return r;
+    } catch (e) {
+      if (seq === this.testsSeq) this.engineError.set(e instanceof EngineTimeoutError ? e.message : 'Falha no motor: ' + (e as Error).message);
+      return null;
+    } finally {
+      if (seq === this.testsSeq) this.testsRunning.set(false);
+    }
+  }
+
+  /** "Rodar testes": valida sem debounce e roda, ignorando o debounce. */
+  async runTests(): Promise<TestsResult | null> {
+    clearTimeout(this.testsTimer);
+    await this.checkNow();
+    return this.runTestsLive();
+  }
+
+  /** Cria um caso de teste a partir da última simulação. */
+  async saveSimAsCase() {
+    const r = this.simResult();
+    if (!r?.executed) return;
+    if (!this.tests.loaded()) {
+      this.notifyError('Crie ou abra um arquivo de testes primeiro (seção Testes).');
+      this.section.set('tests');
+      return;
+    }
+    const existing = (this.tests.view()['cases'] as { name: string }[] | undefined)?.map((c) => c.name) ?? [];
+    const name = await this.dialogs.prompt({
+      title: 'Salvar simulação como caso',
+      label: 'Nome do caso',
+      ok: 'Salvar',
+      validate: (v) => (!v.trim() ? 'o nome é obrigatório' : existing.includes(v.trim()) ? 'já existe um caso com este nome' : null),
+    });
+    if (name === undefined) return;
+    const input: Record<string, Scalar | string | boolean> = {};
+    for (const f of this.contract().filter((f) => f.ns === 'input')) {
+      const v = this.simInput()[f.name];
+      if (v === undefined || v === '') continue;
+      input[f.name] = f.type === 'bool' ? v === true || v === 'true' : f.type === 'int' || f.type === 'decimal' ? scalarFromText(String(v)) : String(v);
+    }
+    let expect: Record<string, unknown>;
+    if (r.status === 200 && r.output) {
+      const out: Record<string, unknown> = {};
+      for (const f of this.contract().filter((c) => c.ns === 'output')) {
+        const v = r.output[f.name];
+        if (v === undefined) continue;
+        out[f.name] = f.type === 'int' || f.type === 'decimal' ? scalarFromText(String(v)) : v;
+      }
+      expect = { output: out };
+    } else if (r.status === 422 && r.error) {
+      expect = { error: r.error.code };
+    } else {
+      this.notifyError('Só simulações com resultado (200) ou erro 422 viram casos de teste.');
+      return;
+    }
+    const path: Path = ['cases'];
+    this.tests.insert(path, { name: name.trim(), input, expect });
+    this.notify(`Caso "${name.trim()}" adicionado aos testes.`);
+  }
+
+  /** Abre a seção Testes com o caso indicado selecionado. */
+  openCase(name: string) {
+    const i = ((this.tests.view()['cases'] as { name?: string }[] | undefined) ?? []).findIndex((c) => c?.name === name);
+    if (i >= 0) this.selectedCase.set(i);
+    this.section.set('tests');
+  }
+
+  /** Abre a seção Testes no primeiro caso reprovado. */
+  openFirstFailing() {
+    const f = this.testsResult()?.cases.find((c) => !c.passed);
+    if (f) this.openCase(f.name);
+    else this.section.set('tests');
   }
 
   asFileError(e: unknown): e is FileFormatError {

@@ -90,3 +90,15 @@ export function celCompletions(getContract: () => ContractField[]): CompletionSo
     return { from: word ? word.from : ctx.pos, options, validFor: /^[A-Za-z_][A-Za-z0-9_]*$/ };
   };
 }
+
+/** Autocomplete de alvos de atribuição (var.* e output.*), para o cabeçalho de resultado. */
+export function targetCompletions(getContract: () => ContractField[]): CompletionSource {
+  return (ctx: CompletionContext): CompletionResult | null => {
+    const word = ctx.matchBefore(/[A-Za-z0-9_.]*$/);
+    if (!word || (word.from === word.to && !ctx.explicit)) return null;
+    const options: Completion[] = getContract()
+      .filter((f) => f.ns !== 'input')
+      .map((f) => ({ label: `${f.ns}.${f.name}`, type: 'property', detail: f.type }));
+    return { from: word.from, options, validFor: /^[A-Za-z0-9_.]*$/ };
+  };
+}
