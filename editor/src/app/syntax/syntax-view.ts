@@ -96,8 +96,8 @@ import {
     .entry[data-status='rejeitado'] { border-left: 3px solid var(--vou-error); }
     .entry[data-status='aceito'] { border-left: 3px solid var(--vou-hit); }
     .title h3 { margin: 0; font-size: 15px; }
-    .cat { font-size: 11px; color: var(--vou-muted); border: 1px solid var(--vou-border); border-radius: 9px; padding: 0 6px; }
-    .status { font-size: 11px; border-radius: 9px; padding: 1px 7px; background: var(--vou-hit-bg); color: var(--vou-hit); font-weight: 600; }
+    .cat { font-size: 12px; color: var(--vou-muted); border: 1px solid var(--vou-border); border-radius: 9px; padding: 0 6px; }
+    .status { font-size: 12px; border-radius: 9px; padding: 1px 7px; background: var(--vou-hit-bg); color: var(--vou-hit); font-weight: 600; }
     .status.rej { background: var(--vou-error-bg); color: var(--vou-error); }
     .syntax { display: inline-block; margin: 6px 0 2px; background: #f3f4f6; border-radius: 4px; padding: 1px 6px; font-size: 12.5px; }
     .desc, .obs { margin: 6px 0; line-height: 1.45; }
@@ -105,7 +105,7 @@ import {
     .desc code, .obs code { background: #f3f4f6; border-radius: 3px; padding: 0 3px; }
     .examples { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 4px; }
     .ex { display: grid; grid-template-columns: 62px 1fr auto; align-items: center; gap: 2px 8px; background: #fafbfc; border: 1px solid #eceff3; border-radius: 4px; padding: 3px 6px; }
-    .badge { font-size: 11px; text-align: center; border-radius: 9px; padding: 0 6px; background: var(--vou-hit-bg); color: var(--vou-hit); }
+    .badge { font-size: 12px; text-align: center; border-radius: 9px; padding: 0 6px; background: var(--vou-hit-bg); color: var(--vou-hit); }
     .badge.rej { background: var(--vou-error-bg); color: var(--vou-error); }
     .detail { grid-column: 2 / 4; font-size: 12px; color: var(--vou-muted); }
     .ex.rej .detail { color: var(--vou-error); }

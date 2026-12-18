@@ -1,66 +1,111 @@
-<header class="top">
+<header class="top" role="banner">
   <span class="brand">vou<small>editor</small></span>
-  <button class="btn" (click)="state.newPolicy()" data-testid="btn-new">Nova</button>
-  <button class="btn" (click)="state.openPolicy()" data-testid="btn-open">Abrir…</button>
-  <button class="btn" (click)="state.savePolicy()" [disabled]="!state.policy.loaded()" data-testid="btn-save">Salvar</button>
-  <span class="sep"></span>
-  <button class="btn" (click)="state.openTests()" data-testid="btn-open-tests">Abrir testes…</button>
-  <button class="btn" (click)="state.saveTests()" [disabled]="!state.tests.loaded()" data-testid="btn-save-tests">Salvar testes</button>
-  <span class="grow"></span>
+
   @if (state.policy.loaded()) {
-    <span class="file mono" data-testid="file-name">{{ state.policy.fileName() || 'sem nome' }}{{ state.policy.dirty() ? ' •' : '' }}
-      <small>({{ state.policy.format().toUpperCase() }})</small></span>
-    @if (state.policy.dirty()) { <span class="dirty" data-testid="dirty-indicator">alterações não salvas</span> }
+    <span class="file" data-testid="file-name" [attr.title]="state.policy.fileName() || 'sem nome'">
+      <span class="fname mono">{{ state.policy.fileName() || 'sem nome' }}</span>
+      @if (state.policy.dirty()) {
+        <span class="dirty" role="img" aria-label="alterações não salvas" title="Alterações não salvas" data-testid="dirty-indicator"></span>
+      }
+      <span class="fmt">{{ state.policy.format().toUpperCase() }}</span>
+    </span>
+    <nav class="crumbs" aria-label="Local" data-testid="breadcrumb">
+      <vou-icon name="chevron_right" />
+      <span>{{ sectionLabel() }}</span>
+      @if (state.section() === 'flow' && ops.current(); as n) {
+        <vou-icon name="chevron_right" />
+        <span class="mono cur">{{ ops.sel() + 1 }}. {{ n['id'] }}</span>
+      }
+    </nav>
   }
-  <button class="btn" [class.on]="state.section() === 'syntax'" (click)="state.section.set('syntax')" data-testid="btn-syntax">Syntax helper</button>
-  <span class="engine" [attr.data-status]="state.engine.status()" data-testid="engine-status">
+
+  <span class="grow"></span>
+
+  @if (state.policy.loaded()) {
+    @let p = problems();
+    <button class="pill-btn" (click)="state.problemsOpen.set(!state.problemsOpen())" [attr.aria-pressed]="state.problemsOpen()"
+      [attr.aria-label]="p.text + '. Mostrar ou ocultar o painel de problemas (' + mod + 'J)'" [attr.title]="'Problemas (' + mod + 'J)'"
+      data-testid="problems-badge" [attr.data-errors]="state.errorCount()" [attr.data-warnings]="state.warningCount()">
+      <vou-badge [tone]="p.tone" [icon]="p.icon">{{ state.checking() && p.tone === 'success' ? 'validando…' : p.text }}</vou-badge>
+    </button>
+    @if (tests(); as t) {
+      <button class="pill-btn" (click)="state.openFirstFailing()" [attr.title]="t.title" [attr.aria-label]="t.text + '. ' + (t.title || 'Abrir os testes')" data-testid="tests-badge">
+        <vou-badge [tone]="t.tone" [icon]="t.icon">{{ t.text }}</vou-badge>
+      </button>
+    }
+  }
+
+  <span class="engine" [attr.data-status]="state.engine.status()" data-testid="engine-status" [attr.title]="state.engine.status() === 'ready' ? 'Motor de regras pronto' : ''">
     {{ state.engine.status() === 'ready' ? 'motor ' + state.engine.version() : state.engine.status() === 'loading' ? 'carregando motor…' : 'motor indisponível' }}
   </span>
+
+  @if (state.policy.loaded()) {
+    <button class="icon-btn lg" [matMenuTriggerFor]="fileMenu" title="Arquivo" aria-label="Menu de arquivo" data-testid="file-menu"><vou-icon name="folder_open" /></button>
+    <button class="icon-btn lg" (click)="state.inspectorOpen.set(!state.inspectorOpen())" [attr.aria-pressed]="state.inspectorOpen()"
+      [attr.title]="state.inspectorOpen() ? 'Ocultar simulação' : 'Mostrar simulação'" aria-label="Painel de simulação" data-testid="toggle-inspector">
+      <vou-icon [name]="state.inspectorOpen() ? 'right_panel_close' : 'right_panel_open'" />
+    </button>
+    <button vou-button variant="primary" icon="save" (click)="state.savePolicy()" [disabled]="!state.policy.dirty()" [attr.title]="state.policy.dirty() ? 'Salvar (' + mod + 'S)' : 'Nenhuma alteração para salvar'" data-testid="btn-save">Salvar</button>
+  }
 </header>
 
+<mat-menu #fileMenu="matMenu" xPosition="before" class="vou-file-menu">
+  <button mat-menu-item (click)="state.newPolicy()" data-testid="btn-new"><vou-icon name="note_add" /><span class="mi">Nova política</span><kbd>{{ mod }}N</kbd></button>
+  <button mat-menu-item (click)="state.openPolicy()" data-testid="btn-open"><vou-icon name="file_open" /><span class="mi">Abrir política…</span><kbd>{{ mod }}O</kbd></button>
+  <button mat-menu-item (click)="state.savePolicy()" data-testid="menu-save"><vou-icon name="save" /><span class="mi">Salvar política</span><kbd>{{ mod }}S</kbd></button>
+  <div class="menu-sep" role="separator"></div>
+  <button mat-menu-item (click)="state.openTests()" data-testid="menu-open-tests"><vou-icon name="fact_check" /><span class="mi">Abrir testes…</span></button>
+  <button mat-menu-item (click)="state.newTests()" data-testid="menu-new-tests"><vou-icon name="playlist_add" /><span class="mi">Novo arquivo de testes</span></button>
+  <button mat-menu-item (click)="state.saveTests()" [disabled]="!state.tests.loaded()" data-testid="menu-save-tests"><vou-icon name="save" /><span class="mi">Salvar testes{{ state.tests.dirty() ? ' •' : '' }}</span><kbd>⇧{{ mod }}S</kbd></button>
+</mat-menu>
+
 @if (!state.policy.loaded() && state.section() === 'syntax') {
-  <main class="main standalone" data-testid="main">
+  <main class="standalone" data-testid="main">
     <button class="link back" (click)="state.section.set('flow')" data-testid="syntax-back">← Início</button>
     <vou-syntax-view />
   </main>
 } @else if (!state.policy.loaded()) {
   <main class="welcome">
-    <h2>Editor de políticas vou</h2>
+    <h1>Editor de políticas vou</h1>
     <p>Crie uma política nova ou abra um arquivo <code>.yaml</code>, <code>.yml</code> ou <code>.json</code>.</p>
     <div class="row">
-      <button class="btn primary" (click)="state.newPolicy()" data-testid="welcome-new">Nova política</button>
-      <button class="btn" (click)="state.openPolicy()" data-testid="welcome-open">Abrir arquivo…</button>
+      <button vou-button variant="primary" icon="note_add" (click)="state.newPolicy()" data-testid="welcome-new">Nova política</button>
+      <button vou-button icon="file_open" (click)="state.openPolicy()" data-testid="welcome-open">Abrir arquivo…</button>
     </div>
+    <p class="help"><button class="link" (click)="state.section.set('syntax')" data-testid="btn-syntax">Consultar a ajuda de sintaxe CEL</button></p>
   </main>
 } @else {
-  <div class="body">
-    <nav class="nav">
-      @for (s of sections; track s.key) {
-        <button [class.on]="state.section() === s.key" (click)="state.section.set(s.key)" [attr.data-testid]="'nav-' + s.key">{{ s.label }}</button>
-      }
-    </nav>
-    <main class="main" data-testid="main">
+  <div class="body" [class.no-insp]="!showInspector()" [class.with-problems]="state.problemsOpen()">
+    <aside class="side" aria-label="Navegação">
+      <nav class="nav">
+        @for (s of sections; track s.key) {
+          <button [class.on]="state.section() === s.key" [attr.aria-current]="state.section() === s.key ? 'page' : null" (click)="go(s.key)" [attr.data-testid]="'nav-' + s.key">
+            <vou-icon [name]="s.icon" /><span>{{ s.label }}</span>
+          </button>
+        }
+      </nav>
+      <vou-pipeline class="pipe" />
+      <nav class="nav foot">
+        <button [class.on]="state.section() === 'syntax'" [attr.aria-current]="state.section() === 'syntax' ? 'page' : null" (click)="go('syntax')" data-testid="nav-syntax">
+          <vou-icon name="menu_book" /><span>Ajuda de sintaxe</span>
+        </button>
+      </nav>
+    </aside>
+
+    <main class="main" tabindex="-1" data-testid="main">
       @switch (state.section()) {
-        @case ('meta') { <vou-meta-view /> }
         @case ('contracts') { <vou-contracts-view /> }
-        @case ('flow') { <vou-flow-view /> }
+        @case ('flow') { <vou-node-view /> }
         @case ('tests') { <vou-tests-view /> }
         @case ('source') { <vou-source-view /> }
         @case ('syntax') { <vou-syntax-view /> }
       }
     </main>
-    <section class="bottom">
-      <div class="tabs">
-        <button [class.on]="state.bottomTab() === 'validation'" (click)="state.bottomTab.set('validation')" data-testid="tab-validation">
-          Validação
-          <span class="pill err" data-testid="tab-errors">{{ state.errorCount() }}</span>
-          <span class="pill warn" data-testid="tab-warnings">{{ state.warningCount() }}</span>
-        </button>
-        <button [class.on]="state.bottomTab() === 'simulator'" (click)="state.bottomTab.set('simulator')" data-testid="tab-simulator">Simulador</button>
-      </div>
-      <div class="pane">
-        @if (state.bottomTab() === 'validation') { <vou-validation-panel /> } @else { <vou-simulator /> }
-      </div>
-    </section>
+
+    @if (state.problemsOpen()) { <vou-validation-panel class="problems" /> }
+
+    @if (showInspector()) {
+      <aside class="insp" aria-label="Simulação" data-testid="inspector"><vou-simulator /></aside>
+    }
   </div>
 }

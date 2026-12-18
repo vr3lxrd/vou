@@ -83,8 +83,8 @@ test('syntax helper com política aberta não altera o documento', async ({ page
   await page.getByTestId('nav-flow').click();
   await expect(page.getByTestId('syntax-version')).toHaveCount(0);
 
-  // o botão do topo também abre a seção, com a política aberta
-  await page.getByTestId('btn-syntax').click();
+  // a navegação da sidebar abre a seção de novo
+  await page.getByTestId('nav-syntax').click();
   await expect(page.getByTestId('nav-syntax')).toHaveClass(/on/);
   await expect(page.getByTestId('syntax-version')).toBeVisible();
 });
