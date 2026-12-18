@@ -4,6 +4,8 @@ vou (vdm - vini decision manager) é um motor de decisão declarativo: a políti
 
 POC de substituição do FICO DM para precificação. Requisitos: p99 < 10ms, ~300 TPS agregados, políticas que mudam no máximo a cada 15 dias.
 
+**Documentação:** https://vr3lxrd.github.io/vou/ (o que é, arquitetura de deploy e parte técnica) · **Editor:** https://vr3lxrd.github.io/vou/editor/
+
 ```
 policy.yaml + policy.tests.yaml
    │ vou check   schema → nomes → tipos → atribuição definida → tabelas
@@ -137,6 +139,21 @@ Cada binário/imagem atende uma política. Porta via `PORT` (padrão `8080`).
 ## Editor de políticas
 
 `editor/` é uma SPA Angular que cria e edita políticas e testes, com validação ao vivo e simulação rodando o próprio código do compilador em WebAssembly. Veja [`editor/README.md`](editor/README.md) (`make wasm` + `cd editor && npm start`).
+
+## Site de documentação
+
+`site/` é o site do GitHub Pages (Vite + React, pré-renderizado), publicado pelo workflow [`pages.yml`](.github/workflows/pages.yml) a cada push em `main` que toque o site, o editor, a documentação ou o código. Os números, versões, ADRs, exemplos e diagramas são lidos do repositório no build, e o build falha se um link para o repositório ou uma âncora não existir.
+
+```sh
+make site-deps                 # uma vez: npm ci no editor e no site
+make site                      # WASM + editor em /vou/editor/ + site em site/dist
+cd site && npm run preview     # http://localhost:4310/vou/
+cd site && npx playwright test # acessibilidade (axe, claro e escuro) e fumaça
+
+cd site && npm run dev         # desenvolvimento: http://localhost:4300/vou/
+```
+
+O build usa o Chromium do Playwright para renderizar os diagramas Mermaid (`npx playwright install chromium`, uma vez). As demos animadas são cenas do stageshow em `site/src/scenes/`; os pôsteres em `site/public/posters/` saem de `npm run posters`.
 
 ## Testes do repositório
 

@@ -1,0 +1,33 @@
+{
+  "name": "vou-site",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Site de documentação do vou (GitHub Pages)",
+  "scripts": {
+    "data": "node scripts/data.mjs && node scripts/code.mjs",
+    "diagrams": "node scripts/diagrams.mjs",
+    "dev": "npm run data && vite",
+    "build": "npm run data && npm run diagrams && tsc --noEmit && vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr && node scripts/prerender.mjs && node scripts/check-links.mjs",
+    "posters": "node scripts/posters.mjs",
+    "preview": "vite preview --port 4310 --strictPort",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "lucide-react": "0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.0",
+    "@playwright/test": "1.64.1",
+    "@types/node": "^20.17.0",
+    "@types/react": "^18.3.1",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.7.0",
+    "mermaid": "^11.4.0",
+    "shiki": "^1.29.0",
+    "typescript": "^5.6.3",
+    "vite": "^6.4.5"
+  }
+}
