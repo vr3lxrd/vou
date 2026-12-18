@@ -1,0 +1,245 @@
+/* vou: ciclo do compilador. Mesmos tokens do editor v2 (#1a5fb4, neutros
+   frios); o terminal é o objeto em foco, a política fica atrás, o cartão
+   da resposta é o satélite que fecha a história. */
+.cp-stage .ss-stage {
+  --gutter: 40px;
+  --ss-canvas: #f6f7f9;
+  --ss-well: #e9ecf1;
+  --ss-surface: #ffffff;
+  --ss-line: #e3e6eb;
+  --ss-text: #5d6677;
+  --ss-text-strong: #1d2433;
+  --ss-text-faint: #8b93a3;
+  --cp-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+  overflow: hidden;
+  background: var(--ss-well);
+}
+
+/* a política: atrás, à esquerda, sangrando embaixo */
+.cp-policy {
+  position: absolute;
+  left: var(--gutter);
+  top: var(--gutter);
+  width: 600px;
+  height: 520px;
+}
+.cp-policy__body {
+  background: var(--ss-surface);
+  padding: 14px 0;
+}
+.cp-policy .ss-code {
+  font-size: 12.5px;
+  line-height: 21px;
+}
+
+/* o terminal: na frente, à direita, a mesma margem de cima e da direita */
+.cp-term {
+  position: absolute;
+  right: var(--gutter);
+  top: 92px;
+  width: 560px;
+  height: 520px;
+  z-index: 2;
+  box-shadow: var(--ss-shadow-float);
+}
+.cp-term__body {
+  gap: 0;
+  font-size: 12.5px;
+  line-height: 20px;
+  padding: 14px 18px;
+}
+/* o espaço entre comandos fica dentro do clip do prompt, igual no prompt
+   vivo e no concluído: no Enter nenhuma caixa muda */
+.cp-block + .cp-block > .cp-live__clip > .ss-term__prompt {
+  margin-top: 13px;
+}
+.cp-term__body {
+  transition: opacity 0.24s ease;
+}
+.cp-term__body[data-clearing] {
+  opacity: 0;
+}
+/* O prompt novo e cada linha de saída abrem a própria altura (0fr → 1fr),
+   com o espaçamento dentro do que abre: tudo acima sobe num movimento só. */
+.cp-block.cp-block--live {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.26s ease, opacity 0.24s ease 0.18s;
+}
+.cp-live__clip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cp-block--live[data-in] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.cp-term .ss-term__caret {
+  margin-left: 2px;
+}
+.cp-out {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.24s ease, opacity 0.26s ease 0.16s;
+}
+.cp-out__line {
+  min-height: 0;
+  overflow: hidden;
+  white-space: pre;
+}
+.cp-out[data-in] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.cp-tag {
+  color: #9cc0ff;
+}
+
+/* a resposta: satélite sobre a borda de baixo do terminal */
+.cp-card {
+  position: absolute;
+  left: 200px;
+  bottom: var(--gutter);
+  width: 304px;
+  z-index: 3;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--ss-surface);
+  box-shadow: var(--ss-shadow-float);
+  will-change: transform;
+  opacity: 0;
+  transform: translateY(14px) scale(0.98);
+  transition: opacity 0.45s ease, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.cp-card[data-in] {
+  opacity: 1;
+  transform: none;
+}
+.cp-card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--cp-mono);
+  font-size: 13px;
+}
+.cp-method {
+  font-weight: 600;
+  color: var(--ss-accent);
+}
+.cp-route {
+  color: var(--ss-text-strong);
+  font-family: var(--cp-mono);
+}
+.cp-status {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e3f4e8;
+  color: #17723a;
+  font-size: 12px;
+  font-weight: 600;
+}
+.cp-card__rows {
+  margin-top: 10px;
+  border-top: 1px solid var(--ss-line);
+}
+.cp-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 7px 0;
+  border-bottom: 1px solid #eef0f3;
+  font-family: var(--cp-mono);
+  font-size: 12.5px;
+}
+.cp-key {
+  color: var(--ss-text);
+  font-family: var(--cp-mono);
+}
+.cp-val {
+  color: var(--ss-text-strong);
+}
+.cp-val--lead {
+  font-size: 15px;
+  font-weight: 600;
+}
+.cp-card__foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 9px;
+  font-size: 11.5px;
+  color: var(--ss-text-faint);
+}
+.cp-ms {
+  font-family: var(--cp-mono);
+  color: #17723a;
+  font-weight: 600;
+}
+
+/* compacto: só o terminal e o cartão, empilhados */
+.cp-stage .ss-stage[data-layout='compact'] {
+  --gutter: 16px;
+}
+.cp-stage .ss-stage[data-layout='compact'] .cp-term {
+  left: var(--gutter);
+  right: var(--gutter);
+  top: var(--gutter);
+  width: auto;
+  height: 520px;
+}
+.cp-stage .ss-stage[data-layout='compact'] .cp-term__body {
+  font-size: 11px;
+  line-height: 17px;
+  padding: 10px 12px;
+}
+.cp-stage .ss-stage[data-layout='compact'] .cp-card {
+  left: var(--gutter);
+  right: var(--gutter);
+  bottom: var(--gutter);
+  width: auto;
+}
+
+/* compacto: um terminal com histórico, ancorado embaixo; as linhas antigas
+   saem pelo topo, e ele abre espaço para o cartão quando a resposta chega */
+.cp-stage .ss-stage[data-layout='compact'] .cp-term .ss-window__body {
+  display: flex;
+  flex-direction: column;
+}
+.cp-stage .ss-stage[data-layout='compact'] .cp-term__body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  padding-bottom: 76px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 56px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 56px);
+  transition: opacity 0.24s ease, padding-bottom 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.cp-stage .ss-stage[data-layout='compact'] .cp-term {
+  right: -64px;
+  height: 340px;
+}
+/* no telefone o desfecho é o próprio terminal: o cartão fica no largo */
+.cp-stage .ss-stage[data-layout='compact'] .cp-card {
+  display: none;
+}
+.cp-history {
+  opacity: 0.55;
+}
+.cp-stage .ss-stage[data-layout='compact'] .cp-wide-only {
+  display: none;
+}
+
+/* a linha do prompt tem altura fixa: o cursor (1.2em) nunca muda a altura
+   da linha, e nada pula quando ele sai no Enter */
+.cp-term__body .ss-term__prompt {
+  height: 20px;
+}
+.cp-stage .ss-stage[data-layout='compact'] .cp-term__body .ss-term__prompt {
+  height: 17px;
+}

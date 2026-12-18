@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--head-->
+    <link rel="icon" href="/vou/favicon.svg" type="image/svg+xml" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // tema antes da primeira pintura: escolha salva, senão o do sistema
+      try {
+        var t = localStorage.getItem('vou-site-theme')
+        if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="app"><!--app--></div>
+    <script type="module" src="/src/entry-client.ts"></script>
+  </body>
+</html>

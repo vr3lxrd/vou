@@ -1,0 +1,394 @@
+/* vou: release na AWS. Os tokens do editor v2 (#1a5fb4, neutros frios).
+   A execução é o objeto em foco; o merge (a causa) e o registro (o efeito)
+   são satélites sobre a borda direita dela. */
+.rl-stage .ss-stage {
+  --gutter: 40px;
+  --ss-canvas: #f6f7f9;
+  --ss-well: #e9ecf1;
+  --ss-surface: #ffffff;
+  --ss-line: #e3e6eb;
+  --ss-text: #5d6677;
+  --ss-text-strong: #1d2433;
+  --ss-text-faint: #8b93a3;
+  --rl-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+  --rl-blue: #1a5fb4;
+  --rl-green: #2e8540;
+  overflow: hidden;
+  background: var(--ss-well);
+}
+
+/* a janela sangra embaixo; a faixa da direita do corpo fica livre para o
+   registro, que se apoia nela */
+.rl-exec {
+  position: absolute;
+  left: var(--gutter);
+  top: var(--gutter);
+  width: 1080px;
+  height: 540px;
+}
+.rl-exec__body {
+  background: var(--ss-surface);
+  padding: 20px 440px 20px 24px;
+}
+.rl-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.rl-status {
+  align-self: center;
+  margin-left: 6px;
+}
+.rl-head__name {
+  color: var(--ss-text-strong);
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.rl-head__ver {
+  color: var(--ss-text);
+  font: 500 13px var(--rl-mono);
+}
+.rl-sub {
+  display: block;
+  margin-top: 6px;
+  color: var(--ss-text-faint);
+  font: 12px var(--rl-mono);
+  white-space: nowrap;
+}
+
+.rl-steps {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--ss-line);
+}
+.rl-step {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto 140px;
+  align-items: center;
+  gap: 12px;
+  height: 46px;
+  border-bottom: 1px solid var(--ss-line);
+  color: var(--ss-text-faint);
+  font-size: 13.5px;
+  transition: color 0.3s ease;
+}
+.rl-step[data-running],
+.rl-step[data-done] {
+  color: var(--ss-text-strong);
+}
+.rl-step__name {
+  font-weight: 550;
+  white-space: nowrap;
+}
+.rl-step__where {
+  color: var(--ss-text-faint);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.rl-step__out {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  height: 20px;
+}
+.rl-step__val {
+  color: var(--ss-text);
+  font: 12px var(--rl-mono);
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.3s ease, transform 0.36s cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
+}
+.rl-step__val[data-in] {
+  opacity: 1;
+  transform: none;
+}
+.rl-step[data-done] .rl-step__val {
+  color: var(--rl-green);
+}
+
+/* o bake: uma barra que enche no lugar do valor e esmaece quando ele chega */
+.rl-bake {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 120px;
+  height: 4px;
+  margin-top: -2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--ss-well);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.rl-bake[data-full] {
+  opacity: 1;
+}
+.rl-step[data-done] .rl-bake {
+  opacity: 0;
+}
+.rl-bake__fill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--rl-blue);
+  opacity: 0;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 1.8s linear, opacity 0.9s ease;
+  will-change: transform;
+}
+.rl-bake[data-full] .rl-bake__fill {
+  opacity: 1;
+}
+.rl-bake[data-full] .rl-bake__fill {
+  transform: scaleX(1);
+}
+
+/* satélites */
+.rl-card {
+  position: absolute;
+  z-index: 2;
+  border-radius: 12px;
+  background: var(--ss-surface);
+  box-shadow: var(--ss-shadow-float);
+  opacity: 0;
+  transform: translateY(14px) scale(0.98);
+  transition: opacity 0.4s ease, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
+}
+.rl-card[data-in] {
+  opacity: 1;
+  transform: none;
+}
+.rl-strong {
+  color: var(--ss-text-strong);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+/* o merge: um chip centrado no canto de cima da janela, metade para fora */
+.rl-chip {
+  position: absolute;
+  z-index: 3;
+  left: 870px;
+  top: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px 0 8px;
+  border-radius: 18px;
+  background: var(--ss-surface);
+  box-shadow: var(--ss-shadow-float);
+  color: var(--ss-text);
+  font-size: 12.5px;
+  white-space: nowrap;
+  translate: -50% -50%;
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity 0.35s ease, transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
+}
+.rl-chip[data-in] {
+  opacity: 1;
+  transform: none;
+}
+.rl-chip__icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: #fff;
+  background: #8250df;
+}
+
+.rl-reg {
+  right: var(--gutter);
+  bottom: var(--gutter);
+  width: 340px;
+  padding: 20px;
+}
+.rl-reg__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--ss-text);
+  font: 12px var(--rl-mono);
+}
+.rl-reg__key {
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--rl-blue);
+  background: #e8f0fb;
+  font: 600 11px var(--rl-mono);
+  letter-spacing: 0.04em;
+}
+.rl-reg__ver {
+  margin-top: 10px;
+  color: var(--ss-text-strong);
+  font: 650 30px/1.1 var(--rl-mono);
+  letter-spacing: -0.02em;
+}
+.rl-traffic {
+  display: flex;
+  height: 8px;
+  margin-top: 16px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--ss-well);
+}
+.rl-traffic__blue,
+.rl-traffic__green {
+  display: block;
+  height: 100%;
+  transition: flex-grow 0.9s cubic-bezier(0.65, 0, 0.35, 1);
+}
+.rl-traffic__blue {
+  flex: 1 1 0;
+  background: var(--rl-blue);
+}
+.rl-traffic__green {
+  flex: 0 1 0;
+  background: var(--rl-green);
+}
+.rl-traffic[data-green] .rl-traffic__blue {
+  flex-grow: 0;
+}
+.rl-traffic[data-green] .rl-traffic__green {
+  flex-grow: 1;
+}
+.rl-traffic__legend {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+  color: var(--ss-text);
+  font: 12px var(--rl-mono);
+}
+.rl-traffic__legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rl-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.rl-dot--blue {
+  background: var(--rl-blue);
+}
+.rl-dot--green {
+  background: var(--rl-green);
+}
+
+/* compacto: a execução sangra à direita e embaixo, sem a coluna "onde";
+   o registro é o satélite no pé */
+.rl-stage .ss-stage[data-layout='compact'] {
+  --gutter: 16px;
+}
+.rl-stage .ss-stage[data-layout='compact'] .rl-sub,
+.rl-stage .ss-stage[data-layout='compact'] .rl-step__where {
+  display: none;
+}
+.rl-stage .ss-stage[data-layout='compact'] .rl-step {
+  grid-template-columns: 16px minmax(0, 1fr) 0;
+  height: 36px;
+  font-size: 13px;
+}
+.rl-stage .ss-stage[data-layout='compact'] .rl-step__out {
+  display: none;
+}
+.rl-stage .ss-stage[data-layout='compact'] .rl-steps {
+  margin: 14px -16px 0;
+}
+.rl-stage .ss-stage[data-layout='compact'] .rl-step {
+  padding: 0 16px;
+}
+.rl-stage .ss-stage[data-layout='compact'] .rl-reg {
+  left: var(--gutter);
+  right: var(--gutter);
+  width: auto;
+}
+
+.rl-hist {
+  margin-top: 22px;
+  border-top: 1px solid var(--ss-line);
+  padding-top: 14px;
+}
+.rl-hist__label {
+  margin-bottom: 4px;
+  color: var(--ss-text-faint);
+  font: 600 11px var(--rl-mono);
+  letter-spacing: 0.04em;
+}
+.rl-hist__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 34px;
+  border-bottom: 1px solid var(--ss-line);
+  font: 13px var(--rl-mono);
+}
+.rl-hist > .rl-hist__row:last-child {
+  border-bottom: 0;
+}
+.rl-hist__ver {
+  color: var(--ss-text-strong);
+}
+.rl-hist__state {
+  color: var(--ss-text-faint);
+  font-size: 12px;
+}
+.rl-hist__state[data-current] {
+  color: var(--rl-blue);
+  font-weight: 600;
+}
+/* a versão nova abre a própria linha e empurra as de baixo */
+.rl-hist__new {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.4s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s ease 0.15s;
+}
+.rl-hist__new > .rl-hist__row {
+  min-height: 0;
+  overflow: hidden;
+}
+.rl-hist__new[data-in] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+/* compacto: painel */
+.rl-panel {
+  position: absolute;
+  left: var(--gutter);
+  right: var(--gutter);
+  top: var(--gutter);
+  height: 640px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--ss-surface);
+  box-shadow: 0 0 0 1px var(--ss-line), 0 1px 2px rgba(16, 24, 40, 0.06);
+}
+.rl-panel__title {
+  margin-bottom: 10px;
+  color: var(--ss-text-faint);
+  font: 600 11px var(--rl-mono);
+  letter-spacing: 0.04em;
+}
+.rl-head__name {
+  white-space: nowrap;
+}
+.rl-stage .ss-stage[data-layout='compact'] .rl-head__ver {
+  display: none;
+}
+.rl-stage .ss-stage[data-layout='compact'] .rl-status {
+  margin-left: auto;
+}

@@ -1,0 +1,105 @@
+# Site de documentação no GitHub Pages: site/ (Vite + React, pré-renderizado)
+# em /vou/ e o editor (Angular + WASM) em /vou/editor/.
+# Em PR só constrói e testa; em main (ou manual) também publica.
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'editor/**'
+      - 'docs/**'
+      - 'examples/**'
+      - 'bench/report.md'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'Makefile'
+      - '.github/workflows/pages.yml'
+  pull_request:
+    paths:
+      - 'site/**'
+      - 'editor/**'
+      - 'docs/**'
+      - 'examples/**'
+      - 'bench/report.md'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'Makefile'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            editor/package-lock.json
+            site/package-lock.json
+
+      - name: Dependências
+        run: make site-deps
+
+      # o build do site usa o Chromium do Playwright para os diagramas Mermaid
+      - name: Chromium do Playwright
+        working-directory: site
+        run: npx playwright install --with-deps chromium
+
+      # WASM + editor em /vou/editor/ + site (dados, diagramas, SSG, links)
+      - name: Build
+        run: make site
+
+      - name: Acessibilidade e fumaça
+        working-directory: site
+        run: npx playwright test
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: site/test-results
+          retention-days: 7
+
+      - uses: actions/configure-pages@v5
+        if: github.event_name != 'pull_request'
+
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
+        with:
+          path: site/dist
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

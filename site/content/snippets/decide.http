@@ -1,0 +1,21 @@
+POST /decide HTTP/1.1
+Host: credito-pessoal.vou.interno
+Content-Type: application/json
+
+{"score": 0.9, "pa": 20000, "canal": "loja", "valor": 10000}
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "output": {"aprovado": true, "iof": 38.00, "taxa": 0.1000},
+  "trace": [
+    {"id": "segmento", "type": "expression", "outcome": "applied", "assignments": {"var.segmento": "prime"}},
+    {"id": "taxa_base", "type": "rule", "outcome": "then", "assignments": {"output.taxa": 0.12}},
+    {"id": "grade_taxa", "type": "decision_table", "outcome": "row", "row": 1, "assignments": {"output.taxa": 0.1}},
+    {"id": "teto_taxa", "type": "expression", "outcome": "applied", "assignments": {"output.taxa": 0.1}},
+    {"id": "iof", "type": "expression", "outcome": "applied", "assignments": {"output.iof": 38}},
+    {"id": "aprovacao", "type": "rule", "outcome": "then", "assignments": {"output.aprovado": true}}
+  ],
+  "policy": {"product": "credito-pessoal", "version": "2026.10.1", "digest": "sha256:bd0dd55b…"}
+}

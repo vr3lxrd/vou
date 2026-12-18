@@ -1,0 +1,13 @@
+POST /decide HTTP/1.1
+Content-Type: application/json
+
+{"score": 1.4, "canal": "tv"}
+
+HTTP/1.1 400 Bad Request
+
+{"error": {"code": "invalid_input", "message": "input inválido", "violations": [
+  {"field": "score", "message": "valor 1.4 maior que o máximo 1"},
+  {"field": "pa", "message": "campo obrigatório ausente"},
+  {"field": "canal", "message": "valor \"tv\" fora de values (app, loja)"},
+  {"field": "valor", "message": "campo obrigatório ausente"}
+]}}

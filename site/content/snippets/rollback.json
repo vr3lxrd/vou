@@ -1,0 +1,8 @@
+// item CURRENT do produto (tabela vou-policy-registry)
+{
+  "PK": "PRODUCT#credito-pessoal",
+  "SK": "CURRENT",
+  "current_version": "2026.11.0",
+  "previous_version": "2026.10.1",
+  "rollback_requested": true   // ← gravar isto dispara o workflow vou-rollback
+}

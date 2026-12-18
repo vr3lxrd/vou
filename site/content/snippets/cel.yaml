@@ -1,0 +1,12 @@
+# números são decimais exatos; / sempre produz decimal
+output.iof: input.valor * 0.0038        # 999.99 → 3.799962 → 3.79 (scale 2, down)
+var.parcela: input.valor / input.prazo
+var.segmento: 'input.score > 0.8 ? "prime" : "standard"'
+output.taxa: min(output.taxa, 0.25)
+output.taxa: round(output.taxa * 1.05, 4, "half_even")
+when: input.canal in ["app", "loja"] && !(input.pa < 12000)
+
+# rejeitados pelo vou check, com o id do nó:
+#   input.itens.exists(i, i > 0)   macro
+#   input.nome.size()              método
+#   input.valor % 2                operador %
